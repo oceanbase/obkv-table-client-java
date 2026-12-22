@@ -17,6 +17,7 @@
 
 package com.alipay.oceanbase.rpc.table;
 
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.ObTableClient;
 import com.alipay.oceanbase.rpc.bolt.transport.TransportCodes;
 import com.alipay.oceanbase.rpc.exception.*;
@@ -46,6 +47,10 @@ public class ObTableClientBatchOpsImpl extends AbstractTableBatchOps {
                                                               .getLogger(ObTableClientBatchOpsImpl.class);
 
     private final ObTableClient   obTableClient;
+
+    public ObVersionInfo getVersionInfo() {
+        return obTableClient.getVersionInfo();
+    }
 
     private ExecutorService       executorService;
     private boolean               returningAffectedEntity = false;

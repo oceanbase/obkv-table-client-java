@@ -17,7 +17,6 @@
 
 package com.alipay.oceanbase.rpc.protocol.packet;
 
-import com.alipay.oceanbase.rpc.ObGlobal;
 import com.alipay.oceanbase.rpc.util.Serialization;
 import io.netty.buffer.ByteBuf;
 
@@ -125,20 +124,18 @@ public class ObRpcPacketHeader {
         flag = 0x7 | IS_KV_REQUEST_FALG; // 0x7 means let ObServer determine the ob log level.
     }
 
-    /*
-     * Encode.
-     */
+    private boolean versionProbe;
+
+    /** The initial login has not yet negotiated the server version. */
+    public void setVersionProbe(boolean versionProbe) {
+        this.versionProbe = versionProbe;
+    }
+
     public byte[] encode() {
-        byte[] bytes = null;
-        if (hlen != 0) {
-            bytes = new byte[ENCODE_SIZE];
-        } else if (ObGlobal.obVsnMajor() >= 4) {
-            bytes = new byte[ENCODE_SIZE_V4];
-            hlen = (short) ENCODE_SIZE_V4;
-        } else {
-            bytes = new byte[ENCODE_SIZE];
-            hlen = (short) ENCODE_SIZE;
+        if (hlen == 0) {
+            hlen = (short) (versionProbe ? ENCODE_SIZE : ENCODE_SIZE_V4);
         }
+        byte[] bytes = new byte[hlen >= ENCODE_SIZE_V4 ? ENCODE_SIZE_V4 : ENCODE_SIZE];
         int idx = 0;
 
         System.arraycopy(Serialization.encodeI32(pcode), 0, bytes, idx, 4);
@@ -172,7 +169,7 @@ public class ObRpcPacketHeader {
         System.arraycopy(Serialization.encodeI32(obCompressType.getCode()), 0, bytes, idx, 4);
         idx += 4;
         System.arraycopy(Serialization.encodeI32(originalLen), 0, bytes, idx, 4);
-        if (ObGlobal.obVsnMajor() >= 4 && hlen >= ENCODE_SIZE_V4) {
+        if (hlen >= ENCODE_SIZE_V4) {
             idx += 4;
             System.arraycopy(Serialization.encodeI64(srcClusterId), 0, bytes, idx, 8);
             idx += 8;
