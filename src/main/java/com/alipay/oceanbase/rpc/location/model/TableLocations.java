@@ -250,7 +250,7 @@ public class TableLocations {
                 tableClient.getTableEntryAcquireConnectTimeout(),//
                 tableClient.getTableEntryAcquireSocketTimeout(),//
                 tableClient.getServerAddressPriorityTimeout(), sysUA, !tableClient
-                    .getServerCapacity().isSupportDistributedExecute());
+                    .getServerCapacity().isSupportDistributedExecute(), tableClient.getVersionInfo());
             if (tableEntry.isPartitionTable()) {
                 switch (tableClient.getRunningMode()) {
                     case HBASE:
@@ -378,7 +378,8 @@ public class TableLocations {
                             tableEntry, tabletId, tableClient.getTableEntryAcquireConnectTimeout(),
                             tableClient.getTableEntryAcquireSocketTimeout(),
                             tableClient.getServerAddressPriorityTimeout(), sysUA, !tableClient
-                                    .getServerCapacity().isSupportDistributedExecute() /* withLsId */);
+                                    .getServerCapacity().isSupportDistributedExecute() /* withLsId */,
+                            tableClient.getVersionInfo());
                     break;
                 } catch (ObTableTryLockTimeoutException e) {
                     // if try lock timeout, need to retry
@@ -508,7 +509,8 @@ public class TableLocations {
                             tableClient.getTableEntryAcquireConnectTimeout(),
                             tableClient.getTableEntryAcquireSocketTimeout(),
                             tableClient.getServerAddressPriorityTimeout(), sysUA, !tableClient
-                                    .getServerCapacity().isSupportDistributedExecute() /* withLsId */);
+                                    .getServerCapacity().isSupportDistributedExecute() /* withLsId */,
+                            tableClient.getVersionInfo());
                     break;
                 } catch (ObTableTryLockTimeoutException e) {
                     // if try lock timeout, need to retry

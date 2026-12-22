@@ -18,6 +18,7 @@
 package com.alipay.oceanbase.rpc.location;
 
 import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.exception.FeatureNotSupportedException;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableBatchOperation;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableBatchOperationRequest;
@@ -46,6 +47,25 @@ public class LocationUtilVersionParseTest {
     public void tearDown() {
         ObGlobal.OB_VERSION = oldObVersion;
         ObGlobal.OB_PROXY_VERSION = oldObProxyVersion;
+    }
+
+    @Test
+    public void sqlAndProxyVersionsAreIndependent() {
+        ObGlobal.OB_VERSION = ObGlobal.OB_VERSION_4_4_2_0;
+        ObGlobal.OB_PROXY_VERSION = ObGlobal.OB_PROXY_VERSION_4_3_6_0;
+        ObVersionInfo low = LocationUtil.parseObVersionFromSQL("4.2.5.5");
+        ObVersionInfo high = LocationUtil.parseObVersionFromSQL("4.4.2.0");
+        Assert.assertFalse(low.isDistributedExecSupport());
+        Assert.assertFalse(low.isSchemaVersionSupport());
+        Assert.assertTrue(high.isSchemaVersionSupport());
+        Assert.assertTrue(high.allowDistributeCapability(false));
+        Assert.assertFalse(high.allowDistributeCapability(true));
+        Assert.assertEquals(0, low.getProxyVersion());
+        Assert.assertEquals(0, high.getProxyVersion());
+        Assert.assertThrows(FeatureNotSupportedException.class,
+            () -> LocationUtil.parseObVersionFromSQL("3.2.4.0"));
+        Assert.assertThrows(FeatureNotSupportedException.class,
+            () -> LocationUtil.parseObVersionFromSQL("unknown"));
     }
 
     @Test

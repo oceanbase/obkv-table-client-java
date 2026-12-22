@@ -17,7 +17,7 @@
 
 package com.alipay.oceanbase.rpc.location.model;
 
-import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.ObTableClient;
 import com.alipay.oceanbase.rpc.table.*;
 
@@ -55,16 +55,24 @@ public class OdpInfo {
                               Properties properties, Map<String, Object> tableConfigs)
                                                                                       throws Exception {
 
-        this.obTable = new ObTable.Builder(addr, port) //
-            .setLoginInfo(tenantName, fullUserName, password, database,
-                ObTableClientType.JAVA_TABLE_CLIENT) //
-            .setProperties(properties).setConfigs(tableConfigs).setIsOdpMode(true).build();
-        if (ObGlobal.isDistributedExecSupport() && runningMode == ObTableClient.RunningMode.HBASE) { // support distributed execute, login again
-            this.obTable = new ObTable.Builder(addr, port)
-                .setLoginInfo(tenantName, fullUserName, password, database,
-                    ObTableClientType.JAVA_HBASE_CLIENT).setProperties(properties)
-                .setConfigs(tableConfigs).setIsOdpMode(true).build();
+        ObTable probe = buildTable(tenantName, fullUserName, password, database, properties,
+            tableConfigs, ObTableClientType.JAVA_TABLE_CLIENT, ObVersionInfo.UNKNOWN);
+        ObVersionInfo version = ObVersionInfo.orUnknown(probe.getVersionInfo());
+        if (runningMode == ObTableClient.RunningMode.HBASE && version.isDistributedExecSupport()) {
+            probe.close();
+            this.obTable = buildTable(tenantName, fullUserName, password, database, properties,
+                tableConfigs, ObTableClientType.JAVA_HBASE_CLIENT, version);
+        } else {
+            this.obTable = probe;
         }
+    }
+
+    ObTable buildTable(String tenantName, String userName, String password, String database,
+                       Properties properties, Map<String, Object> configs, ObTableClientType type,
+                       ObVersionInfo version) throws Exception {
+        return new ObTable.Builder(addr, port).setVersionInfo(version)
+            .setLoginInfo(tenantName, userName, password, database, type)
+            .setProperties(properties).setConfigs(configs).setIsOdpMode(true).build();
     }
 
     public ObTable getObTable() {

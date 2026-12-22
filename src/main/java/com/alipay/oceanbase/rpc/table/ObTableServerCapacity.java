@@ -17,22 +17,42 @@
 
 package com.alipay.oceanbase.rpc.table;
 
-import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 
 public class ObTableServerCapacity {
     private static final int DISTRIBUTED_EXECUTE = 1 << 0;
     private static final int CAPACITY_MAX        = 1 << 31;
-    private int              flags               = 0;
+
+    private volatile ObVersionInfo versionInfo = ObVersionInfo.UNKNOWN;
+    private volatile int flags;
+
+    public ObVersionInfo getVersionInfo() {
+        return versionInfo;
+    }
+
+    // Called only by ObTable.Builder before the first connection is opened.
+    void initVersionInfo(ObVersionInfo versionInfo) {
+        this.versionInfo = ObVersionInfo.orUnknown(versionInfo);
+    }
+
+    /** Keep the first known version and use the latest successful login's flags. */
+    public synchronized void recordLogin(ObVersionInfo version, int flags) {
+        // Publish the first known version only after its flags are visible.
+        this.flags = flags;
+        if (versionInfo.getServerVersion() == 0) {
+            versionInfo = ObVersionInfo.orUnknown(version);
+        }
+    }
 
     public int getFlags() {
         return flags;
     }
 
-    public void setFlags(int flags) {
+    public synchronized void setFlags(int flags) {
         this.flags = flags;
     }
 
     public boolean isSupportDistributedExecute() {
-        return (flags & DISTRIBUTED_EXECUTE) != 0 && ObGlobal.isDistributedExecSupport();
+        return versionInfo.isDistributedExecSupport() && (flags & DISTRIBUTED_EXECUTE) != 0;
     }
 }

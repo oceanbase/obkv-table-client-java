@@ -17,6 +17,7 @@
 
 package com.alipay.oceanbase.rpc.location.model;
 
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.alipay.oceanbase.rpc.ObTableClient;
 import com.alipay.oceanbase.rpc.exception.*;
@@ -50,6 +51,13 @@ import static com.alipay.oceanbase.rpc.util.TableClientLoggerFactory.*;
 import static java.lang.String.format;
 
 public class TableRoute {
+    private volatile ObVersionInfo directVersion = ObVersionInfo.UNKNOWN;
+
+    public ObVersionInfo getVersionInfo() {
+        ObTable odp = getOdpTable();
+        return odp == null ? directVersion : odp.getVersionInfo();
+    }
+
     private static final Logger       logger                       = getLogger(TableRoute.class);
     private static final ObjectMapper objectMapper                 = new ObjectMapper();
     private final ObTableClient       tableClient;
@@ -303,7 +311,8 @@ public class TableRoute {
                 tableEntry = loadTableEntryRandomly(obServerAddr,//
                     rootServerKey,//
                     tableClient.getTableEntryAcquireConnectTimeout(),//
-                    tableClient.getTableEntryAcquireSocketTimeout(), sysUA, initialized);
+                    tableClient.getTableEntryAcquireSocketTimeout(), sysUA, initialized,
+                    ObVersionInfo.UNKNOWN, version -> directVersion = version);
                 BOOT.info("{} success to get tableEntry with rootServerKey all_dummy_tables {}",
                     tableClient.getDatabase(), objectMapper.writeValueAsString(tableEntry));
                 success = true;
@@ -345,6 +354,7 @@ public class TableRoute {
 
             try {
                 ObTable obTable = new ObTable.Builder(addr.getIp(), addr.getSvrPort())
+                    .setVersionInfo(directVersion)
                     .setLoginInfo(tableClient.getTenantName(), tableClient.getUserName(),
                         tableClient.getPassword(), tableClient.getDatabase(),
                         tableClient.getClientType(runningMode))
@@ -365,6 +375,7 @@ public class TableRoute {
             tableClient.getUserName(), tableClient.getPassword(), tableClient.getDatabase(),
             tableClient.getClientType(runningMode), tableClient.getProperties(),
             tableClient.getTableConfigs());
+        this.tableRoster.setVersionInfo(directVersion);
         this.tableRoster.setFailureHandler(this::reportObServerFailure);
         this.tableRoster.setTables(addr2Table);
         this.serverRoster.reset(servers);
@@ -464,7 +475,7 @@ public class TableRoute {
                 tableEntry = loadTableEntryRandomly(obServerAddr,//
                     allDummyKey,//
                     tableClient.getTableEntryAcquireConnectTimeout(),//
-                    tableClient.getTableEntryAcquireSocketTimeout(), sysUA, true);
+                    tableClient.getTableEntryAcquireSocketTimeout(), sysUA, true, directVersion, null);
                 success = true;
             } catch (ObTableEntryRefreshException e) {
                 if (e.isConnectInactive()) {

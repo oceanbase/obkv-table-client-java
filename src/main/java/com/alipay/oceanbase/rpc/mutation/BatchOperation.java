@@ -18,6 +18,7 @@
 package com.alipay.oceanbase.rpc.mutation;
 
 import com.alipay.oceanbase.rpc.ObTableClient;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.checkandmutate.CheckAndInsUp;
 import com.alipay.oceanbase.rpc.exception.FeatureNotSupportedException;
 import com.alipay.oceanbase.rpc.exception.ObTableException;
@@ -29,11 +30,11 @@ import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.OHOperationType;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableEntityType;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableOperationType;
 import com.alipay.oceanbase.rpc.queryandmutate.QueryAndMutate;
+import com.alipay.oceanbase.rpc.table.ObTable;
 import com.alipay.oceanbase.rpc.table.ObTableClientLSBatchOpsImpl;
 import com.alipay.oceanbase.rpc.table.api.Table;
 import com.alipay.oceanbase.rpc.table.api.TableBatchOps;
 import com.alipay.oceanbase.rpc.table.api.TableQuery;
-import com.alipay.oceanbase.rpc.ObGlobal;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -227,12 +228,23 @@ public class BatchOperation {
         return this;
     }
 
+    private ObVersionInfo getVersionInfo() {
+        if (client instanceof ObTableClient) {
+            return ObVersionInfo.orUnknown(((ObTableClient) client).getVersionInfo());
+        }
+        if (client instanceof ObTable) {
+            return ObVersionInfo.orUnknown(((ObTable) client).getVersionInfo());
+        }
+        return ObVersionInfo.UNKNOWN;
+    }
+
     @SuppressWarnings("unchecked")
     public BatchOperationResult execute() throws Exception {
-        if (returnOneResult && !ObGlobal.isReturnOneResultSupport()) {
+        ObVersionInfo version = getVersionInfo();
+        if (returnOneResult && !version.isReturnOneResultSupport()) {
             throw new FeatureNotSupportedException(
                 "returnOneResult is not supported in this Observer version ["
-                        + ObGlobal.obVsnString() + "]");
+                        + version.obVsnString() + "]");
         } else if (returnOneResult
                    && !(isSameType && (lastType == ObTableOperationType.INSERT
                                        || lastType == ObTableOperationType.PUT
@@ -241,7 +253,7 @@ public class BatchOperation {
                 "returnOneResult only support multi-insert/put/replace/del");
         }
 
-        if (hasCheckAndInsUp || ObGlobal.isLsOpSupport()) {
+        if (hasCheckAndInsUp || version.isLsOpSupport()) {
             return executeWithLSBatchOp();
         } else {
             return executeWithNormalBatchOp();

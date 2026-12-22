@@ -81,53 +81,60 @@ public class ObGlobal {
             getObVsnMajorPatch(version), getObVsnMinorPatch(version));
     }
 
+    // Compatibility for callers of the old static API only. Client code uses its own snapshot.
+    public static ObVersionInfo legacyVersion() {
+        return new ObVersionInfo(OB_VERSION, OB_PROXY_VERSION);
+    }
+
+    public static synchronized void initializeLegacyVersion(ObVersionInfo version) {
+        if (OB_VERSION == 0 && version != null) {
+            OB_PROXY_VERSION = version.getProxyVersion();
+            OB_VERSION = version.getServerVersion();
+        }
+    }
+
     public static boolean isLsOpSupport() {
-        return OB_VERSION >= OB_VERSION_4_2_3_0 && OB_VERSION < OB_VERSION_4_3_0_0
-               || OB_VERSION >= OB_VERSION_4_3_4_0;
+        return legacyVersion().isLsOpSupport();
     }
 
     public static boolean isFtsQuerySupport() {
-        return OB_VERSION >= OB_VERSION_4_3_5_1;
+        return legacyVersion().isFtsQuerySupport();
     }
 
     public static boolean isReturnOneResultSupport() {
-        return OB_VERSION >= OB_VERSION_4_2_3_0 && OB_VERSION < OB_VERSION_4_3_0_0
-               || OB_VERSION >= OB_VERSION_4_3_4_0;
+        return legacyVersion().isReturnOneResultSupport();
     }
 
     public static boolean isHBaseBatchGetSupport() {
-        return OB_VERSION >= OB_VERSION_4_2_5_2 && OB_VERSION < OB_VERSION_4_3_0_0
-               || OB_VERSION >= OB_VERSION_4_3_5_1;
+        return legacyVersion().isHBaseBatchGetSupport();
     }
 
     public static boolean isHBaseBatchSupport() {
-        return OB_VERSION >= OB_VERSION_4_2_5_2 && OB_VERSION < OB_VERSION_4_3_0_0
-               || OB_VERSION >= OB_VERSION_4_3_5_0;
+        return legacyVersion().isHBaseBatchSupport();
     }
 
     public static boolean isSchemaVersionSupport() {
-        return OB_VERSION >= OB_VERSION_4_3_5_2;
+        return legacyVersion().isSchemaVersionSupport();
     }
 
     public static boolean isDistributedExecSupport() {
-        return OB_VERSION >= OB_VERSION_4_3_5_2;
+        return legacyVersion().isDistributedExecSupport();
     }
 
     public static boolean isHBaseAdminSupport() {
-        return OB_VERSION >= OB_VERSION_4_3_5_3 && OB_VERSION < OB_VERSION_4_4_0_0
-                || OB_VERSION >= OB_VERSION_4_4_1_0;
+        return legacyVersion().isHBaseAdminSupport();
     }
 
     public static boolean isCellTTLSupport() {
-        return OB_VERSION >= OB_VERSION_4_3_5_1;
+        return legacyVersion().isCellTTLSupport();
     }
 
     public static boolean isHBasePutPerfSupport() {
-        return OB_VERSION >= OB_VERSION_4_4_1_0;
+        return legacyVersion().isHBasePutPerfSupport();
     }
 
     public static boolean isDistributeNeedTabletIdSupport() {
-        return OB_VERSION >= OB_VERSION_4_4_1_0;
+        return legacyVersion().isDistributeNeedTabletIdSupport();
     }
 
     /*-------------------------------------------- OB_VERSION --------------------------------------------*/
@@ -174,7 +181,7 @@ public class ObGlobal {
 
     public static final long OB_VERSION_4_5_1_0 = calcVersion(4, (short) 5, (byte) 1, (byte) 0);
 
-    public static long       OB_VERSION         = calcVersion(0, (short) 0, (byte) 0, (byte) 0);
+    public static volatile long OB_VERSION         = calcVersion(0, (short) 0, (byte) 0, (byte) 0);
 
     /*-------------------------------------------- OB_PROXY_VERSION --------------------------------------------*/
 
@@ -182,5 +189,5 @@ public class ObGlobal {
 
     public static final long OB_PROXY_VERSION_4_3_6_0 = calcVersion(4, (short) 3, (byte) 6, (byte) 0);
 
-    public static long       OB_PROXY_VERSION   = calcVersion(0, (short) 0, (byte) 0, (byte) 0);
+    public static volatile long OB_PROXY_VERSION   = calcVersion(0, (short) 0, (byte) 0, (byte) 0);
 }

@@ -17,6 +17,7 @@
 
 package com.alipay.oceanbase.rpc.location.model;
 
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -37,6 +38,11 @@ public class TableRoster {
     private Properties properties = new Properties();
     private Map<String, Object> tableConfigs = new HashMap<>();
     private ObTableClientType clientType;
+    private volatile ObVersionInfo versionInfo = ObVersionInfo.UNKNOWN;
+
+    public void setVersionInfo(ObVersionInfo versionInfo) {
+        this.versionInfo = ObVersionInfo.orUnknown(versionInfo);
+    }
     private Consumer<ObServerAddr> failureHandler;
     /*
      * ServerAddr(all) -> ObTableConnection
@@ -105,6 +111,7 @@ public class TableRoster {
             }
 
             ObTable obTable = new ObTable.Builder(addr.getIp(), addr.getSvrPort()) //
+                    .setVersionInfo(versionInfo)
                     .setLoginInfo(tenantName, userName, password, database, clientType) //
                     .setProperties(properties).setConfigs(tableConfigs).setObServerAddr(addr)
                     .setFailureHandler(failureHandler).build();

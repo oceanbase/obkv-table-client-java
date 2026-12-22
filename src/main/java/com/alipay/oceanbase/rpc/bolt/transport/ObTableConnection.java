@@ -17,6 +17,7 @@
 
 package com.alipay.oceanbase.rpc.bolt.transport;
 
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.ObGlobal;
 import com.alipay.oceanbase.rpc.exception.*;
 import com.alipay.oceanbase.rpc.location.LocationUtil;
@@ -157,7 +158,9 @@ public class ObTableConnection {
         request.setTenantName(obTable.getTenantName());
         request.setUserName(obTable.getUserName());
         request.setDatabaseName(obTable.getDatabase());
-        request.setAllowDistributeCapability(isAllowDistributeCapability());
+        ObVersionInfo loginVersion = ObVersionInfo.orUnknown(obTable.getVersionInfo());
+        request.setVersionProbe(loginVersion.getServerVersion() == 0);
+        request.setAllowDistributeCapability(loginVersion.allowDistributeCapability(isOdpMode));
         // When the caller doesn't provide any parameters, configsMap is empty.  
         // In this case, we don't generate any JSON to avoid creating an empty object.
         if (loginWithConfigs && !obTable.getConfigs().isEmpty()) {
@@ -178,20 +181,23 @@ public class ObTableConnection {
 
                 if (result != null && result.getCredential() != null
                     && result.getCredential().length() > 0) {
-                    credential = result.getCredential();
-                    obTable.setServerCapacity(result.getServerCapabilities());
-                    tenantId = result.getTenantId();
-                    // Set version if missing
-                    if (ObGlobal.obVsnMajor() == 0) {
-                        // version should be set before login when direct mode
-                        if (result.getServerVersion().isEmpty()) {
-                            throw new RuntimeException(
+                    // SQL or the first ODP login already supplied the version for later logins.
+                    ObVersionInfo version = loginVersion;
+                    if (request.isVersionProbe()) {
+                        String serverVersion = result.getServerVersion();
+                        if (serverVersion == null || serverVersion.isEmpty()) {
+                            // Missing versions are retryable. Malformed versions fail fast.
+                            throw new ObTableServerConnectException(
                                 "Failed to get server version from login result");
                         }
-                        LocationUtil.parseObVerionFromLogin(result.getServerVersion());
-                        LOGGER.info("The OB_VERSION parsed from login result is: {}",
-                            ObGlobal.OB_VERSION);
+                        version = LocationUtil.parseLoginVersion(serverVersion);
+                        LOGGER.info("Parsed login version for {}:{}, {}", obTable.getIp(),
+                            obTable.getPort(), version);
                     }
+                    obTable.getServerCapacity().recordLogin(version, result.getServerCapabilities());
+                    ObGlobal.initializeLegacyVersion(obTable.getVersionInfo());
+                    credential = result.getCredential();
+                    tenantId = result.getTenantId();
                     break;
                 }
             } catch (Exception e) {
@@ -401,22 +407,5 @@ public class ObTableConnection {
         stringBuilder.append(methodName).append(",").append(endpoint).append(",")
             .append(executeTime);
         return stringBuilder.toString();
-    }
-
-    // for server version, only ObServer 441 and above can support distributed execution
-    // for ODP version, only ODP 436 and above can support distributed execution
-    // so here we have to check both ObServer and ODP version to ensure the capability of distributed execution is supported or not
-    private boolean isAllowDistributeCapability() {
-        if (isOdpMode) {
-            if (ObGlobal.OB_VERSION >= ObGlobal.OB_VERSION_4_4_1_0) {
-                return ObGlobal.OB_PROXY_VERSION >= ObGlobal.OB_PROXY_VERSION_4_3_6_0;
-            } else {
-                return false;
-            }
-        } else if (ObGlobal.OB_VERSION >= ObGlobal.OB_VERSION_4_4_1_0) {
-            return true;
-        } else {
-            return false;
-        }
     }
 }

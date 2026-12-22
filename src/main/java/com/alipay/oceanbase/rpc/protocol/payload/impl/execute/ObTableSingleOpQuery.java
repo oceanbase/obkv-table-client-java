@@ -18,6 +18,7 @@
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute;
 
 import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.ObObj;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.ObTableSerialUtil;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.query.ObHTableFilter;
@@ -32,6 +33,17 @@ import io.netty.buffer.ByteBuf;
 import java.util.*;
 
 public class ObTableSingleOpQuery extends ObTableQuery {
+    private ObVersionInfo versionInfo;
+
+    private ObVersionInfo wireVersion() {
+        return versionInfo == null ? ObGlobal.legacyVersion() : versionInfo;
+    }
+
+    public void setVersionInfo(ObVersionInfo versionInfo) {
+        this.versionInfo = ObVersionInfo.orUnknown(versionInfo);
+        resetPayloadContentSize();
+    }
+
     private List<String> scanRangeColumns = new ArrayList<>();
     private byte[] scanRangeBitMap = null;
     private long scanRangeBitLen = 0;
@@ -79,7 +91,7 @@ public class ObTableSingleOpQuery extends ObTableQuery {
         idx += len;
 
         // encode HBase Batch Get required
-        if (isHbaseQuery && ObGlobal.isHBaseBatchGetSupport()) {
+        if (isHbaseQuery && wireVersion().isHBaseBatchGetSupport()) {
             len = Serialization.getNeedBytes(selectColumns.size());
             System.arraycopy(Serialization.encodeVi64(selectColumns.size()), 0, bytes, idx, len);
             idx += len;
@@ -142,7 +154,7 @@ public class ObTableSingleOpQuery extends ObTableQuery {
         Serialization.encodeVString(buf, filterString);
 
         // encode HBase Batch Get required
-        if (isHbaseQuery && ObGlobal.isHBaseBatchGetSupport()) {
+        if (isHbaseQuery && wireVersion().isHBaseBatchGetSupport()) {
             Serialization.encodeVi64(buf, selectColumns.size());
             for (String selectColumn : selectColumns) {
                 Serialization.encodeVString(buf, selectColumn);
@@ -224,7 +236,7 @@ public class ObTableSingleOpQuery extends ObTableQuery {
             payloadContentSize += Serialization.getNeedBytes(filterString);
 
             // calculate part required by HBase Batch Get
-            if (isHbaseQuery && ObGlobal.isHBaseBatchGetSupport()) {
+            if (isHbaseQuery && wireVersion().isHBaseBatchGetSupport()) {
                 payloadContentSize += Serialization.getNeedBytes(selectColumns.size());
                 for (String selectColumn : selectColumns) {
                     payloadContentSize += Serialization.getNeedBytes(selectColumn);
