@@ -17,7 +17,6 @@
 
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute.mutate;
 
-import com.alipay.oceanbase.rpc.ObGlobal;
 import com.alipay.oceanbase.rpc.protocol.payload.Pcodes;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObBinlogRowImageType;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableAbstractOperationRequest;
@@ -68,10 +67,12 @@ public class ObTableQueryAndMutateRequest extends ObTableAbstractOperationReques
         idx = encodeCredential(bytes, idx);
         idx = encodeTableMetaWithPartitionId(bytes, idx);
 
-        int len = (int) tableQueryAndMutate.getPayloadSize();
-        System.arraycopy(tableQueryAndMutate.encode(), 0, bytes, idx, len);
+        int len = (int) tableQueryAndMutate.getPayloadSize(wireVersion());
+        System.arraycopy(tableQueryAndMutate.encodeWithVersion(wireVersion()), 0, bytes, idx, len);
 
-        // encode ObBinlogRowImageType::FULL (2)
+        if (!wireVersion().isV4OrLater()) {
+            return bytes;
+        }
         idx += len;
         len = Serialization.getNeedBytes(type.getValue());
         System.arraycopy(Serialization.encodeVi32(type.getValue()), 0, bytes, idx, len);
@@ -95,14 +96,15 @@ public class ObTableQueryAndMutateRequest extends ObTableAbstractOperationReques
         this.credential = Serialization.decodeBytesString(buf);
         this.tableName = Serialization.decodeVString(buf);
         this.tableId = Serialization.decodeVi64(buf);
-        if (ObGlobal.obVsnMajor() >= 4)
-            this.partitionId = Serialization.decodeI64(buf);
-        else
-            this.partitionId = Serialization.decodeVi64(buf);
+        this.partitionId = decodePartitionId(buf);
         this.entityType = ObTableEntityType.valueOf(buf.readByte());
 
         this.tableQueryAndMutate = new ObTableQueryAndMutate();
-        this.tableQueryAndMutate.decode(buf);
+        this.tableQueryAndMutate.decode(buf, wireVersion());
+        if (wireVersion().isV4OrLater()) {
+            type = ObBinlogRowImageType.valueOf(Serialization.decodeVi32(buf));
+            decodeQueryOptions(buf);
+        }
 
         return this;
     }
@@ -112,14 +114,10 @@ public class ObTableQueryAndMutateRequest extends ObTableAbstractOperationReques
      */
     @Override
     public long getPayloadContentSize() {
-        if (ObGlobal.obVsnMajor() >= 4)
-            return Serialization.getNeedBytes(credential) + Serialization.getNeedBytes(tableName)
-                   + Serialization.getNeedBytes(tableId) + 8 + 1
-                   + tableQueryAndMutate.getPayloadSize() + Serialization.getNeedBytes(type.getValue()) + 1 + 1;
-        else
-            return Serialization.getNeedBytes(credential) + Serialization.getNeedBytes(tableName)
-                   + Serialization.getNeedBytes(tableId) + Serialization.getNeedBytes(partitionId)
-                   + 1 + tableQueryAndMutate.getPayloadSize();
+        return Serialization.getNeedBytes(credential) + Serialization.getNeedBytes(tableName)
+               + Serialization.getNeedBytes(tableId) + partitionIdSize() + 1
+               + tableQueryAndMutate.getPayloadSize(wireVersion())
+               + (wireVersion().isV4OrLater() ? Serialization.getNeedBytes(type.getValue()) + 2 : 0);
 
     }
 

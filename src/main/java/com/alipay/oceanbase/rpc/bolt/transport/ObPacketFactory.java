@@ -21,6 +21,7 @@ import com.alipay.oceanbase.rpc.bolt.protocol.ObTablePacket;
 import com.alipay.oceanbase.rpc.bolt.protocol.ObTablePacketCode;
 import com.alipay.oceanbase.rpc.protocol.packet.ObRpcPacket;
 import com.alipay.oceanbase.rpc.protocol.packet.ObRpcPacketHeader;
+import com.alipay.oceanbase.rpc.protocol.payload.AbstractPayload;
 import com.alipay.oceanbase.rpc.protocol.payload.ObPayload;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.login.ObTableLoginRequest;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableStreamRequest;
@@ -70,6 +71,9 @@ public class ObPacketFactory implements CommandFactory {
         ObRpcPacketHeader rpcHeaderPacket = new ObRpcPacketHeader();
         if (payload instanceof ObTableLoginRequest) {
             rpcHeaderPacket.setVersionProbe(((ObTableLoginRequest) payload).isVersionProbe());
+        }
+        if (payload instanceof AbstractPayload && ((AbstractPayload) payload).isLegacyHeader()) {
+            rpcHeaderPacket.setLegacyHeaderLength();
         }
         rpcHeaderPacket.setPcode(payload.getPcode());
         // flag

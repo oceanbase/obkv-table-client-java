@@ -18,6 +18,7 @@
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute.query;
 
 import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.protocol.payload.Constants;
 import com.alipay.oceanbase.rpc.protocol.payload.ObSimplePayload;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.ObObj;
@@ -67,7 +68,12 @@ public class ObNewRange implements ObSimplePayload {
      */
     @Override
     public byte[] encode() {
-        byte[] bytes = new byte[getEncodedSize()];
+        return encodeWithVersion(ObGlobal.legacyVersion());
+    }
+
+    public byte[] encodeWithVersion(ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
+        byte[] bytes = new byte[getEncodedSize(version)];
         int idx = 0;
 
         int len = Serialization.getNeedBytes(tableId);
@@ -98,7 +104,7 @@ public class ObNewRange implements ObSimplePayload {
             idx += objBytes.length;
         }
 
-        if (ObGlobal.obVsnMajor() >= 4) {
+        if (version.isV4OrLater()) {
             len = Serialization.getNeedBytes(flag);
             System.arraycopy(Serialization.encodeVi64(flag), 0, bytes, idx, len);
             idx += len;
@@ -112,6 +118,11 @@ public class ObNewRange implements ObSimplePayload {
      */
     @Override
     public void encode(ObByteBuf buf) {
+        encode(buf, ObGlobal.legacyVersion());
+    }
+
+    public void encode(ObByteBuf buf, ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
         Serialization.encodeVi64(buf, tableId);
         Serialization.encodeI8(buf, borderFlag.getValue());
         long startKeyObjCount = startKey.getObjCount();
@@ -124,7 +135,7 @@ public class ObNewRange implements ObSimplePayload {
         for (int i = 0; i < endKeyObjCount; ++i) {
             endKey.getObj(i).encode(buf);
         }
-        if (ObGlobal.obVsnMajor() >= 4) {
+        if (version.isV4OrLater()) {
             Serialization.encodeVi64(buf, flag);
         }
     }
@@ -134,6 +145,11 @@ public class ObNewRange implements ObSimplePayload {
      */
     @Override
     public Object decode(ByteBuf buf) {
+        return decode(buf, ObGlobal.legacyVersion());
+    }
+
+    public Object decode(ByteBuf buf, ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
         this.tableId = Serialization.decodeVi64(buf);
         this.borderFlag = ObBorderFlag.valueOf(Serialization.decodeI8(buf.readByte()));
 
@@ -153,9 +169,7 @@ public class ObNewRange implements ObSimplePayload {
             this.endKey.addObj(obObj);
         }
 
-        if (ObGlobal.obVsnMajor() >= 4) {
-            this.flag = Serialization.decodeVi64(buf);
-        }
+        this.flag = version.isV4OrLater() ? Serialization.decodeVi64(buf) : 0;
 
         return this;
     }
@@ -165,6 +179,11 @@ public class ObNewRange implements ObSimplePayload {
      */
     @Override
     public int getEncodedSize() {
+        return getEncodedSize(ObGlobal.legacyVersion());
+    }
+
+    public int getEncodedSize(ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
         int encodedSize = 0;
         encodedSize += Serialization.getNeedBytes(tableId);
         encodedSize += 1;
@@ -182,7 +201,7 @@ public class ObNewRange implements ObSimplePayload {
             encodedSize += obObj.getEncodedSize();
         }
 
-        if (ObGlobal.obVsnMajor() >= 4) {
+        if (version.isV4OrLater()) {
             encodedSize += Serialization.getNeedBytes(flag);
         }
 

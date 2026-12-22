@@ -17,6 +17,8 @@
 
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute;
 
+import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.protocol.payload.AbstractPayload;
 import com.alipay.oceanbase.rpc.protocol.payload.Pcodes;
 import com.alipay.oceanbase.rpc.util.Serialization;
@@ -63,9 +65,13 @@ public class ObTableApiMove extends AbstractPayload {
 
     @Override
     public ObTableApiMove decode(ByteBuf buf) {
+        return decode(buf, ObGlobal.legacyVersion());
+    }
+
+    public ObTableApiMove decode(ByteBuf buf, ObVersionInfo version) {
         super.decode(buf);
 
-        replica.decode(buf);
+        replica.decode(buf, version);
 
         reserved = Serialization.decodeVi64(buf);
         return this;

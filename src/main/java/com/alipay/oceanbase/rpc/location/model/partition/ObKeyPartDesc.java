@@ -17,6 +17,7 @@
 
 package com.alipay.oceanbase.rpc.location.model.partition;
 
+import com.alipay.oceanbase.rpc.ObGlobal;
 import com.alipay.oceanbase.rpc.exception.ObTableException;
 import com.alipay.oceanbase.rpc.exception.ObTablePartitionConsistentException;
 import com.alipay.oceanbase.rpc.mutation.Row;
@@ -42,6 +43,7 @@ public class ObKeyPartDesc extends ObPartDesc {
     private static final Logger logger    = TableClientLoggerFactory.getLogger(ObKeyPartDesc.class);
     private List<Long>          completeWorks;
 
+    private final boolean       useV4Hash;
     private int                 partSpace = 0;
     private int                 partNum   = 0;
 
@@ -49,6 +51,11 @@ public class ObKeyPartDesc extends ObPartDesc {
      * Ob key part desc.
      */
     public ObKeyPartDesc() {
+        this(ObGlobal.legacyVersion().isV4OrLater());
+    }
+
+    public ObKeyPartDesc(boolean isV4OrLater) {
+        this.useV4Hash = isV4OrLater;
         setPartFuncType(ObPartFuncType.KEY);
     }
 
@@ -256,7 +263,7 @@ public class ObKeyPartDesc extends ObPartDesc {
         long hashValue = 0L;
         for (int i = 0; i < partColumns.size(); i++) {
             hashValue = ObHashUtils.toHashcode(evalValues.get(i), partColumns.get(i), hashValue,
-                this.getPartFuncType());
+                this.getPartFuncType(), useV4Hash);
         }
 
         hashValue = (hashValue > 0 ? hashValue : -hashValue);

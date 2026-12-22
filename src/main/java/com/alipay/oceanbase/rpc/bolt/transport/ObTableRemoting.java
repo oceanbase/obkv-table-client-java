@@ -17,12 +17,16 @@
 
 package com.alipay.oceanbase.rpc.bolt.transport;
 
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.bolt.protocol.ObTablePacket;
 import com.alipay.oceanbase.rpc.bolt.protocol.ObTablePacketCode;
 import com.alipay.oceanbase.rpc.exception.*;
 import com.alipay.oceanbase.rpc.protocol.packet.ObCompressType;
 import com.alipay.oceanbase.rpc.protocol.payload.*;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.OHOperationType;
+import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObFetchPartitionMetaResult;
+import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableAbstractOperationRequest;
+import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableApiMove;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableEntityType;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableLSOpRequest;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableLSOpResult;
@@ -55,6 +59,16 @@ public class ObTableRemoting extends BaseRemoting {
                                 final int timeoutMillis) throws RemotingException,
                                                         InterruptedException {
 
+        // Keep one target snapshot for both directions of this RPC, including redirects.
+        ObVersionInfo version = ObVersionInfo.orUnknown(conn.getObTable().getVersionInfo());
+        boolean loginRequest = request instanceof ObTableLoginRequest;
+        if (!loginRequest && version.getServerVersion() == 0) {
+            throw new ObTableUnexpectedException("Missing target version for business RPC");
+        }
+        if (request instanceof ObTableAbstractOperationRequest) {
+            ((ObTableAbstractOperationRequest) request).setWireVersion(version);
+        }
+
         request.setSequence(conn.getNextSequence());
         request.setUniqueId(conn.getUniqueId());
 
@@ -67,14 +81,14 @@ public class ObTableRemoting extends BaseRemoting {
             }
             ((Credentialable) request).setCredential(conn.getCredential());
         }
-        if (request instanceof ObTableLoginRequest) {
-            // setting sys tenant in rpc header when login
-            ((ObTableLoginRequest) request).setTenantId(1);
-        } else if (request instanceof AbstractPayload) {
-            ((AbstractPayload) request).setTenantId(conn.getTenantId());
+        if (request instanceof AbstractPayload) {
+            AbstractPayload payload = (AbstractPayload) request;
+            // Login uses the system tenant. Rebind the header on every attempt, including redirects.
+            payload.setTenantId(loginRequest ? 1 : conn.getTenantId());
+            payload.setLegacyHeader(version.getServerVersion() != 0 && !version.isV4OrLater());
         }
 
-        ObTablePacket obRequest = this.getCommandFactory().createRequestCommand(request);
+        ObTablePacket obRequest = getCommandFactory().createRequestCommand(request);
 
         ObTablePacket response = (ObTablePacket) super.invokeSync(conn.getConnection(), obRequest,
             timeoutMillis);
@@ -166,7 +180,13 @@ public class ObTableRemoting extends BaseRemoting {
                 ((ObTableLSOpResult) payload).setDecodeHBaseKqtv(eligibleHBaseBatchGet);
             }
             try {
-                payload.decode(buf);
+                if (payload instanceof ObFetchPartitionMetaResult) {
+                    ((ObFetchPartitionMetaResult) payload).decode(buf, version);
+                } else if (payload instanceof ObTableApiMove) {
+                    ((ObTableApiMove) payload).decode(buf, version);
+                } else {
+                    payload.decode(buf);
+                }
             } catch (Exception e) {
                 String errMessage = TraceUtil.formatTraceMessage(conn, response,
                         "payload decode meet exception");

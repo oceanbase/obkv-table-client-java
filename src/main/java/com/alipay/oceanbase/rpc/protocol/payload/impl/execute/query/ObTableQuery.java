@@ -17,6 +17,8 @@
 
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute.query;
 
+import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.exception.FeatureNotSupportedException;
 import com.alipay.oceanbase.rpc.table.ObFTSParams;
 import com.alipay.oceanbase.rpc.table.ObHBaseParams;
@@ -165,12 +167,18 @@ public class ObTableQuery extends AbstractPayload {
      */
     @Override
     public byte[] encode() {
-        byte[] bytes = new byte[(int) getPayloadSize()];
+        return encodeWithVersion(ObGlobal.legacyVersion());
+    }
+
+    public byte[] encodeWithVersion(ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
+        long size = getPayloadContentSize(version);
+        int headerLen = (int) getObUniVersionHeaderLength(getVersion(), size);
+        byte[] bytes = new byte[headerLen + (int) size];
         int idx = 0;
 
         // 0. encode header
-        int headerLen = (int) getObUniVersionHeaderLength(getVersion(), getPayloadContentSize());
-        System.arraycopy(encodeObUniVersionHeader(getVersion(), getPayloadContentSize()), 0, bytes,
+        System.arraycopy(encodeObUniVersionHeader(getVersion(), size), 0, bytes,
             idx, headerLen);
         idx += headerLen;
 
@@ -179,8 +187,8 @@ public class ObTableQuery extends AbstractPayload {
         System.arraycopy(Serialization.encodeVi64(keyRanges.size()), 0, bytes, idx, len);
         idx += len;
         for (ObNewRange keyRange : keyRanges) {
-            len = keyRange.getEncodedSize();
-            System.arraycopy(keyRange.encode(), 0, bytes, idx, len);
+            len = keyRange.getEncodedSize(version);
+            System.arraycopy(keyRange.encodeWithVersion(version), 0, bytes, idx, len);
             idx += len;
         }
 
@@ -267,6 +275,11 @@ public class ObTableQuery extends AbstractPayload {
      */
     @Override
     public Object decode(ByteBuf buf) {
+        return decode(buf, ObGlobal.legacyVersion());
+    }
+
+    public Object decode(ByteBuf buf, ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
         // 0. decode header
         super.decode(buf);
 
@@ -274,7 +287,7 @@ public class ObTableQuery extends AbstractPayload {
         long size = Serialization.decodeVi64(buf);
         for (int i = 0; i < size; i++) {
             ObNewRange obNewRange = new ObNewRange();
-            obNewRange.decode(buf);
+            obNewRange.decode(buf, version);
             this.keyRanges.add(obNewRange);
         }
         size = Serialization.decodeVi64(buf);
@@ -317,10 +330,11 @@ public class ObTableQuery extends AbstractPayload {
             this.aggregations.add(new ObTableAggregationSingle(ObTableAggregationType.fromByte(agg_type), agg_column));
         }
 
-        buf.markReaderIndex();
-        if (buf.readByte() > 0) {
-            // read pType if is exists
-            buf.resetReaderIndex();
+        // An empty KV parameter block has a version byte and zero content length.
+        int paramsStart = buf.readerIndex();
+        Serialization.decodeVi64(buf);
+        if (Serialization.decodeVi64(buf) > 0) {
+            buf.readerIndex(paramsStart);
             obKVParams = new ObKVParams();
             this.obKVParams.decode(buf);
         }
@@ -336,10 +350,20 @@ public class ObTableQuery extends AbstractPayload {
      */
     @Override
     public long getPayloadContentSize() {
+        return getPayloadContentSize(ObGlobal.legacyVersion());
+    }
+
+    public long getPayloadSize(ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
+        long size = getPayloadContentSize(version);
+        return getObUniVersionHeaderLength(getVersion(), size) + size;
+    }
+
+    private long getPayloadContentSize(ObVersionInfo version) {
         long contentSize = 0;
         contentSize += Serialization.getNeedBytes(keyRanges.size());
         for (ObNewRange obNewRange : keyRanges) {
-            contentSize += obNewRange.getEncodedSize();
+            contentSize += obNewRange.getEncodedSize(version);
         }
         contentSize += Serialization.getNeedBytes(selectColumns.size());
         for (String selectColumn : selectColumns) {
