@@ -17,7 +17,6 @@
 
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute.query;
 
-import com.alipay.oceanbase.rpc.ObGlobal;
 import com.alipay.oceanbase.rpc.protocol.payload.Pcodes;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableAbstractOperationRequest;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObReadConsistency;
@@ -72,9 +71,12 @@ public class ObTableQueryRequest extends ObTableAbstractOperationRequest {
 
         idx = encodeConsistencyLevel(bytes, idx);
 
-        int len = (int) tableQuery.getPayloadSize();
-        System.arraycopy(tableQuery.encode(), 0, bytes, idx, len);
+        int len = (int) tableQuery.getPayloadSize(wireVersion());
+        System.arraycopy(tableQuery.encodeWithVersion(wireVersion()), 0, bytes, idx, len);
 
+        if (!wireVersion().isV4OrLater()) {
+            return bytes;
+        }
         idx += len;
         System.arraycopy(Serialization.encodeVi64(option_flag.getValue()), 0, bytes, idx, 1);
 
@@ -94,15 +96,15 @@ public class ObTableQueryRequest extends ObTableAbstractOperationRequest {
         this.credential = Serialization.decodeBytesString(buf);
         this.tableName = Serialization.decodeVString(buf);
         this.tableId = Serialization.decodeVi64(buf);
-        if (ObGlobal.obVsnMajor() >= 4)
-            this.partitionId = Serialization.decodeI64(buf);
-        else
-            this.partitionId = Serialization.decodeVi64(buf);
+        this.partitionId = decodePartitionId(buf);
         this.entityType = ObTableEntityType.valueOf(buf.readByte());
         this.consistencyLevel = ObReadConsistency.valueOf(buf.readByte());
 
         this.tableQuery = new ObTableQuery();
-        this.tableQuery.decode(buf);
+        this.tableQuery.decode(buf, wireVersion());
+        if (wireVersion().isV4OrLater()) {
+            decodeQueryOptions(buf);
+        }
 
         return this;
     }
@@ -112,13 +114,9 @@ public class ObTableQueryRequest extends ObTableAbstractOperationRequest {
      */
     @Override
     public long getPayloadContentSize() {
-        if (ObGlobal.obVsnMajor() >= 4)
-            return Serialization.getNeedBytes(credential) + Serialization.getNeedBytes(tableName)
-                   + Serialization.getNeedBytes(tableId) + 8 + 2 + tableQuery.getPayloadSize() + 1 + 1;
-        else
-            return Serialization.getNeedBytes(credential) + Serialization.getNeedBytes(tableName)
-                   + Serialization.getNeedBytes(tableId) + Serialization.getNeedBytes(partitionId)
-                   + 2 + tableQuery.getPayloadSize();
+        return Serialization.getNeedBytes(credential) + Serialization.getNeedBytes(tableName)
+               + Serialization.getNeedBytes(tableId) + partitionIdSize() + 2
+               + tableQuery.getPayloadSize(wireVersion()) + (wireVersion().isV4OrLater() ? 2 : 0);
     }
 
     /*

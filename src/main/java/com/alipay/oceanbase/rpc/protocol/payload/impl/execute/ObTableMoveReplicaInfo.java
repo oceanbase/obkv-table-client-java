@@ -17,13 +17,13 @@
 
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute;
 
+import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.location.model.ObReplicaType;
 import com.alipay.oceanbase.rpc.location.model.ObServerRole;
 import com.alipay.oceanbase.rpc.protocol.payload.AbstractPayload;
 import com.alipay.oceanbase.rpc.util.Serialization;
 import io.netty.buffer.ByteBuf;
-
-import static com.alipay.oceanbase.rpc.ObGlobal.OB_VERSION;
 
 public class ObTableMoveReplicaInfo extends AbstractPayload {
 
@@ -51,7 +51,7 @@ public class ObTableMoveReplicaInfo extends AbstractPayload {
             Serialization.getNeedBytes(tableId));
         System.arraycopy(Serialization.encodeVi64(schemaVersion), 0, bytes, idx,
             Serialization.getNeedBytes(schemaVersion));
-        if (OB_VERSION >= 4) {
+        if (ObGlobal.legacyVersion().isV4OrLater()) {
             System.arraycopy(Serialization.encodeI64(partitionId), 0, bytes, idx,
                 Serialization.getNeedBytes(partitionId));
         } else {
@@ -82,14 +82,15 @@ public class ObTableMoveReplicaInfo extends AbstractPayload {
 
     @Override
     public ObTableMoveReplicaInfo decode(ByteBuf buf) {
+        return decode(buf, ObGlobal.legacyVersion());
+    }
+
+    public ObTableMoveReplicaInfo decode(ByteBuf buf, ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
         super.decode(buf);
         tableId = Serialization.decodeVi64(buf);
         schemaVersion = Serialization.decodeVi64(buf);
-        if (OB_VERSION >= 4) {
-            partitionId = Serialization.decodeI64(buf);
-        } else {
-            partitionId = Serialization.decodeVi64(buf);
-        }
+        partitionId = version.isV4OrLater() ? Serialization.decodeI64(buf) : Serialization.decodeVi64(buf);
         server.decode(buf);
         obServerRole = ObServerRole.getRole(Serialization.decodeI8(buf));
         obReplicaType = ObReplicaType.getReplicaType(Serialization.decodeVi32(buf));

@@ -18,6 +18,7 @@
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute;
 
 import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.ObObj;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.ObTableSerialUtil;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.query.ObHTableFilter;
@@ -32,6 +33,17 @@ import io.netty.buffer.ByteBuf;
 import java.util.*;
 
 public class ObTableSingleOpQuery extends ObTableQuery {
+    private ObVersionInfo versionInfo;
+
+    private ObVersionInfo rangeVersion() {
+        return versionInfo == null ? ObGlobal.legacyVersion() : versionInfo;
+    }
+
+    public void setVersionInfo(ObVersionInfo versionInfo) {
+        this.versionInfo = ObVersionInfo.orUnknown(versionInfo);
+        resetPayloadContentSize();
+    }
+
     private List<String> scanRangeColumns = new ArrayList<>();
     private byte[] scanRangeBitMap = null;
     private long scanRangeBitLen = 0;
@@ -68,8 +80,8 @@ public class ObTableSingleOpQuery extends ObTableQuery {
         System.arraycopy(Serialization.encodeVi64(keyRanges.size()), 0, bytes, idx, len);
         idx += len;
         for (ObNewRange range : keyRanges) {
-            len =  ObTableSerialUtil.getEncodedSize(range);
-            System.arraycopy(ObTableSerialUtil.encode(range), 0, bytes, idx, len);
+            len = ObTableSerialUtil.getEncodedSize(range, rangeVersion());
+            System.arraycopy(ObTableSerialUtil.encode(range, rangeVersion()), 0, bytes, idx, len);
             idx += len;
         }
 
@@ -79,7 +91,7 @@ public class ObTableSingleOpQuery extends ObTableQuery {
         idx += len;
 
         // encode HBase Batch Get required
-        if (isHbaseQuery && ObGlobal.isHBaseBatchGetSupport()) {
+        if (isHbaseQuery && versionInfo != null && versionInfo.isHBaseBatchGetSupport()) {
             len = Serialization.getNeedBytes(selectColumns.size());
             System.arraycopy(Serialization.encodeVi64(selectColumns.size()), 0, bytes, idx, len);
             idx += len;
@@ -135,14 +147,14 @@ public class ObTableSingleOpQuery extends ObTableQuery {
         // 3. encode scan ranges
         Serialization.encodeVi64(buf, keyRanges.size());
         for (ObNewRange range : keyRanges) {
-            ObTableSerialUtil.encode(buf, range);
+            ObTableSerialUtil.encode(buf, range, rangeVersion());
         }
 
         // 4. encode filter string
         Serialization.encodeVString(buf, filterString);
 
         // encode HBase Batch Get required
-        if (isHbaseQuery && ObGlobal.isHBaseBatchGetSupport()) {
+        if (isHbaseQuery && versionInfo != null && versionInfo.isHBaseBatchGetSupport()) {
             Serialization.encodeVi64(buf, selectColumns.size());
             for (String selectColumn : selectColumns) {
                 Serialization.encodeVString(buf, selectColumn);
@@ -191,7 +203,7 @@ public class ObTableSingleOpQuery extends ObTableQuery {
         int len = (int) Serialization.decodeVi64(buf);
         for (int i = 0; i < len; i++) {
             ObNewRange range = new ObNewRange();
-            ObTableSerialUtil.decode(buf, range);
+            ObTableSerialUtil.decode(buf, range, rangeVersion());
             keyRanges.add(range);
         }
 
@@ -214,7 +226,7 @@ public class ObTableSingleOpQuery extends ObTableQuery {
 
             payloadContentSize += Serialization.getNeedBytes(keyRanges.size());
             for (ObNewRange range : keyRanges) {
-                payloadContentSize += ObTableSerialUtil.getEncodedSize(range);
+                payloadContentSize += ObTableSerialUtil.getEncodedSize(range, rangeVersion());
             }
             if (indexName != null && indexName.compareToIgnoreCase("PRIMARY") == 0) {
                 payloadContentSize += primaryIndexByteArray.length;
@@ -224,7 +236,7 @@ public class ObTableSingleOpQuery extends ObTableQuery {
             payloadContentSize += Serialization.getNeedBytes(filterString);
 
             // calculate part required by HBase Batch Get
-            if (isHbaseQuery && ObGlobal.isHBaseBatchGetSupport()) {
+            if (isHbaseQuery && versionInfo != null && versionInfo.isHBaseBatchGetSupport()) {
                 payloadContentSize += Serialization.getNeedBytes(selectColumns.size());
                 for (String selectColumn : selectColumns) {
                     payloadContentSize += Serialization.getNeedBytes(selectColumn);

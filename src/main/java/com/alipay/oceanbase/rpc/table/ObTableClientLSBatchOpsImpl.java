@@ -178,6 +178,7 @@ public class ObTableClientLSBatchOpsImpl extends AbstractTableBatchOps {
         InsertOrUpdate insUp = checkAndInsUp.getInsUp();
 
         ObTableSingleOpQuery query = new ObTableSingleOpQuery();
+        query.setVersionInfo(obTableClient.getVersionInfo());
         ObNewRange range = new ObNewRange();
         range.setStartKey(ObRowKey.getInstance(insUp.getRowKeyValues()));
         range.setEndKey(ObRowKey.getInstance(insUp.getRowKeyValues()));
@@ -223,6 +224,7 @@ public class ObTableClientLSBatchOpsImpl extends AbstractTableBatchOps {
                 obTableQuery.getSelectColumns(), obTableQuery.getScanOrder(),
                 obTableQuery.isHbaseQuery(), obTableQuery.gethTableFilter(),
                 obTableQuery.getObKVParams(), obTableQuery.getFilterString());
+            singleOpQuery.setVersionInfo(obTableClient.getVersionInfo());
             singleOpQuery.setFlag(obTableQuery.getFlag());
             singleOp.setQuery(singleOpQuery);
             singleOp.setSingleOpType(ObTableOperationType.SCAN);
@@ -244,8 +246,8 @@ public class ObTableClientLSBatchOpsImpl extends AbstractTableBatchOps {
                 obTableQuery.getSelectColumns(), obTableQuery.getScanOrder(),
                 obTableQuery.isHbaseQuery(), obTableQuery.gethTableFilter(),
                 obTableQuery.getObKVParams(), obTableQuery.getFilterString());
+            singleOpQuery.setVersionInfo(obTableClient.getVersionInfo());
             singleOpQuery.setFlag(obTableQuery.getFlag());
-            singleOp.setQuery(singleOpQuery);
             singleOp.setQuery(singleOpQuery);
             singleOp.setSingleOpType(ObTableOperationType.QUERY_AND_MUTATE);
             String[] rowKeyNames = delete.getRowKey().getColumns();

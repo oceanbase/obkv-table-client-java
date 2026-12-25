@@ -17,6 +17,7 @@
 
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute.syncquery;
 
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.protocol.payload.Pcodes;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableAbstractOperationRequest;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.query.ObTableQueryRequest;
@@ -101,6 +102,7 @@ public class ObTableQueryAsyncRequest extends ObTableAbstractOperationRequest {
         super.decode(buf);
 
         this.obTableQueryRequest = new ObTableQueryRequest();
+        this.obTableQueryRequest.setWireVersion(wireVersion());
         this.obTableQueryRequest.decode(buf);
 
         this.querySessionId = Serialization.decodeVi64(buf);
@@ -122,8 +124,15 @@ public class ObTableQueryAsyncRequest extends ObTableAbstractOperationRequest {
         return obTableQueryRequest;
     }
 
+    @Override
+    public void setWireVersion(ObVersionInfo version) {
+        super.setWireVersion(version);
+        bindNestedRequest(obTableQueryRequest);
+    }
+
     public void setObTableQueryRequest(ObTableQueryRequest obTableQueryRequest) {
         this.obTableQueryRequest = obTableQueryRequest;
+        bindNestedRequest(obTableQueryRequest);
     }
 
     public void setAllowDistributeScan(boolean allowDistributeScan) {

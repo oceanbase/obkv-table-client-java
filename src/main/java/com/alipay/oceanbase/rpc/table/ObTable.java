@@ -18,6 +18,7 @@
 package com.alipay.oceanbase.rpc.table;
 
 import com.alipay.oceanbase.rpc.Lifecycle;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.bolt.transport.ObConnectionFactory;
 import com.alipay.oceanbase.rpc.bolt.transport.ObPacketFactory;
 import com.alipay.oceanbase.rpc.bolt.transport.ObTableConnection;
@@ -743,7 +744,17 @@ public class ObTable extends AbstractObTable implements Lifecycle {
         return conn;
     }
 
+    public ObVersionInfo getVersionInfo() {
+        return serverCapacity.getVersionInfo();
+    }
+
     public static class Builder {
+        private ObVersionInfo versionInfo = ObVersionInfo.UNKNOWN;
+
+        public Builder setVersionInfo(ObVersionInfo versionInfo) {
+            this.versionInfo = ObVersionInfo.orUnknown(versionInfo);
+            return this;
+        }
 
         private String       ip;
         private int          port;
@@ -823,6 +834,7 @@ public class ObTable extends AbstractObTable implements Lifecycle {
          */
         public ObTable build() throws Exception {
             ObTable obTable = new ObTable();
+            obTable.serverCapacity.initVersionInfo(versionInfo);
             obTable.setIp(ip);
             obTable.setPort(port);
             obTable.setTenantName(tenantName);

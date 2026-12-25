@@ -122,7 +122,7 @@ public class TableGroupCache {
                 tableEntryKey,//
                 tableClient.getTableEntryAcquireConnectTimeout(),//
                 tableClient.getTableEntryAcquireSocketTimeout(),//
-                tableClient.getServerAddressPriorityTimeout(), sysUA);
+                tableClient.getServerAddressPriorityTimeout(), sysUA, tableClient.getVersionInfo());
         } catch (ObTableNotExistException e) {
             RUNTIME.error("refreshTableNameByTableGroup from tableGroup meet exception", e);
             throw e;

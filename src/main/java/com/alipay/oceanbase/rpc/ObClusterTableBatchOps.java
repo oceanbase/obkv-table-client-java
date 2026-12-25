@@ -197,10 +197,11 @@ public class ObClusterTableBatchOps extends AbstractTableBatchOps {
             throw new IllegalArgumentException("operations is empty");
         }
         ObTableOperationType lastType = operations.get(0).getOperationType();
-        if (returnOneResult && !ObGlobal.isReturnOneResultSupport()) {
+        ObVersionInfo version = ObVersionInfo.orUnknown(tableBatchOps.getVersionInfo());
+        if (returnOneResult && !version.isReturnOneResultSupport()) {
             throw new FeatureNotSupportedException(
                 "returnOneResult is not supported in this Observer version ["
-                        + ObGlobal.obVsnString() + "]");
+                        + version.obVsnString() + "]");
         } else if (returnOneResult
                    && !(this.tableBatchOps.getObTableBatchOperation().isSameType() && (lastType == ObTableOperationType.INSERT
                                                                                        || lastType == ObTableOperationType.PUT

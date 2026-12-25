@@ -42,6 +42,7 @@ public abstract class AbstractPayload implements ObPayload {
     private long                       uniqueId;
     private long                       sequence;
     private Integer                    channelId = null;
+    private boolean                    legacyHeader; // RPC header only, not serialized in the payload
     private boolean                    isRoutingWrong = false; // flag means tableEntry location or meta need to be refreshed
     private boolean                    isNeedRefreshMeta = false; // flag means tableEntry meta need to be refreshed
     protected long                     tenantId  = 1;
@@ -52,6 +53,15 @@ public abstract class AbstractPayload implements ObPayload {
     protected long                     payLoadContentSize = INVALID_PAYLOAD_CONTENT_SIZE;
     protected static volatile byte[]   defaultEncodeBytes = null;
     protected static volatile long 	   defaultPayLoadSize = INVALID_PAYLOAD_CONTENT_SIZE;
+
+    public boolean isLegacyHeader() {
+        return legacyHeader;
+    }
+
+    public void setLegacyHeader(boolean legacyHeader) {
+        this.legacyHeader = legacyHeader;
+    }
+
     /*
      * Get pcode.
      */

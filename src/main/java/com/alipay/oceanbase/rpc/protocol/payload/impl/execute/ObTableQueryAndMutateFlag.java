@@ -17,6 +17,9 @@
 
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute;
 
+import com.alipay.oceanbase.rpc.util.Serialization;
+import io.netty.buffer.ByteBuf;
+
 public class ObTableQueryAndMutateFlag {
     private static final int FLAG_IS_CHECK_AND_EXECUTE          = 1 << 0;
     private static final int FLAG_IS_CHECK_NOT_EXISTS           = 1 << 1;
@@ -54,6 +57,10 @@ public class ObTableQueryAndMutateFlag {
         } else {
             flags &= ~FLAG_IS_USER_SPECIFIED_T;
         }
+    }
+
+    public void decode(ByteBuf buf) {
+        flags = Serialization.decodeVi64(buf);
     }
 
     public long getValue() {

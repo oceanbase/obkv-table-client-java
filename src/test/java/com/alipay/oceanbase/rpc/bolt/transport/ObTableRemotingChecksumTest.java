@@ -17,7 +17,11 @@
 
 package com.alipay.oceanbase.rpc.bolt.transport;
 
+import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.bolt.protocol.ObTablePacket;
+import com.alipay.oceanbase.rpc.exception.ObTableUnexpectedException;
+import com.alipay.oceanbase.rpc.table.ObTable;
 import com.alipay.oceanbase.rpc.protocol.packet.ObRpcPacketHeader;
 import com.alipay.oceanbase.rpc.protocol.payload.AbstractPayload;
 import com.alipay.oceanbase.rpc.protocol.payload.Pcodes;
@@ -27,6 +31,73 @@ import org.junit.Assert;
 import org.junit.Test;
 
 public class ObTableRemotingChecksumTest {
+
+    @Test(expected = ObTableUnexpectedException.class)
+    public void unknownTargetCannotSendBusinessRequests() throws Exception {
+        ObTableConnection connection = new ObTableConnection(new ObTable(), false);
+        new ObTableRemoting(new ObPacketFactory(false)).invokeSync(connection,
+            new FixedPayload(new byte[0]), 100);
+    }
+
+    @Test(expected = ObTableUnexpectedException.class)
+    public void nullTargetCannotSendBusinessRequests() throws Exception {
+        ObTable table = new ObTable() {
+            @Override
+            public ObVersionInfo getVersionInfo() {
+                return null;
+            }
+        };
+        new ObTableRemoting(new ObPacketFactory(false)).invokeSync(
+            new ObTableConnection(table, false), new FixedPayload(new byte[0]), 100);
+    }
+
+    @Test
+    public void singleArgumentOverrideSeesEveryTargetOnTheSameFactory() {
+        // Stop after encoding so the test exercises invokeSync without sending a packet.
+        class RecordingFactory extends ObPacketFactory {
+            final RuntimeException encoded = new RuntimeException();
+            int calls;
+            int headerLength;
+
+            RecordingFactory() {
+                super(false);
+            }
+
+            @Override
+            public ObTablePacket createRequestCommand(Object request) {
+                calls++;
+                headerLength = super.createRequestCommand(request).getPacketContent()[4] & 0xff;
+                throw encoded;
+            }
+        }
+        RecordingFactory factory = new RecordingFactory();
+        ObTableRemoting remoting = new ObTableRemoting(factory);
+        ObTableConnection modern = connectionFor(ObGlobal.OB_VERSION_4_2_5_2);
+        ObTableConnection legacy = connectionFor(ObGlobal.calcVersion(2, 2, 77, 0));
+        FixedPayload payload = new FixedPayload(new byte[] { 5, 6, 7, 8 }) {
+            @Override
+            public int getPcode() {
+                return Pcodes.OB_TABLE_API_EXECUTE;
+            }
+        };
+        for (ObTableConnection target : new ObTableConnection[] { modern, legacy, modern }) {
+            Assert.assertSame(factory.encoded, Assert.assertThrows(RuntimeException.class,
+                () -> remoting.invokeSync(target, payload, 100)));
+            Assert.assertEquals(target == modern ? 184 : 128, factory.headerLength);
+        }
+        Assert.assertEquals(3, factory.calls);
+    }
+
+    private static ObTableConnection connectionFor(long serverVersion) {
+        ObTable table = new ObTable();
+        table.getServerCapacity().recordLogin(new ObVersionInfo(serverVersion, 0), 0);
+        return new ObTableConnection(table, false) {
+            @Override
+            public long getNextSequence() {
+                return 1;
+            }
+        };
+    }
 
     @Test
     public void testRequestChecksumRemainsEnabled() {
