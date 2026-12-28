@@ -966,6 +966,7 @@ public class ObTableClient extends AbstractObTableClient implements Lifecycle {
         try {
             logger.info("server from response not exist in route cache, server ip {}, port {} , execute add Table.", addr.getIp(), addr.getSvrPort());
             ObTable obTable = new ObTable.Builder(addr.getIp(), addr.getSvrPort()) //
+                    .setVersionInfo(getVersionInfo())
                     .setLoginInfo(tenantName, userName, password, database, getClientType(runningMode)) //
                     .setProperties(getProperties()).setObServerAddr(addr)
                     .setFailureHandler(tableRoute::reportObServerFailure).build();
@@ -1585,7 +1586,7 @@ public class ObTableClient extends AbstractObTableClient implements Lifecycle {
                     // partId/tabletId
                     request.setPartitionId(tableParam.getPartitionId());
                     if (usePut) {
-                        request.setOptionFlag(ObTableOptionFlag.USE_PUT);
+                        request.setOptionFlags(ObTableOptionFlag.USE_PUT.mask());
                     }
                     ObPayload result = executeWithRetry(obTable, request, tableName);
                     String endpoint = obTable.getIp() + ":" + obTable.getPort();
@@ -2088,7 +2089,6 @@ public class ObTableClient extends AbstractObTableClient implements Lifecycle {
         ObTableQueryAndMutateRequest request = buildObTableQueryAndMutateRequest(queryAndMutate,
             tableName);
 
-        request.setOptionFlag(ObTableOptionFlag.DEFAULT);
         request.setReturningAffectedEntity(withResult);
         request.setReturningAffectedRows(true);
 
@@ -2128,6 +2128,7 @@ public class ObTableClient extends AbstractObTableClient implements Lifecycle {
                 tableQuery.setReadConsistency(ObReadConsistency.WEAK);
             }
             tableQuery.setHbaseOpType(request.getHbaseOpType());
+            tableQuery.setOptionFlags(request.getOptionFlags());
             return new ObClusterTableQuery(tableQuery).executeInternal();
         } else if (request instanceof ObTableQueryAsyncRequest) {
             // TableGroup -> TableName
@@ -2139,6 +2140,7 @@ public class ObTableClient extends AbstractObTableClient implements Lifecycle {
                 tableQuery.setReadConsistency(ObReadConsistency.WEAK);
             }
             tableQuery.setHbaseOpType(request.getHbaseOpType());
+            tableQuery.setOptionFlags(request.getOptionFlags());
             ObClusterTableQuery clusterTableQuery = new ObClusterTableQuery(tableQuery);
             clusterTableQuery.setAllowDistributeScan(((ObTableQueryAsyncRequest) request).isAllowDistributeScan());
             return clusterTableQuery.asyncExecuteInternal();
@@ -2705,8 +2707,12 @@ public class ObTableClient extends AbstractObTableClient implements Lifecycle {
         NORMAL, HBASE;
     }
 
+    public ObVersionInfo getVersionInfo() {
+        return tableRoute.getVersionInfo();
+    }
+
     public ObTableClientType getClientType(RunningMode runningMode) {
-        if (ObGlobal.isDistributedExecSupport()) {
+        if (ObVersionInfo.orUnknown(getVersionInfo()).isDistributedExecSupport()) {
             return runningMode == RunningMode.HBASE ? ObTableClientType.JAVA_HBASE_CLIENT : ObTableClientType.JAVA_TABLE_CLIENT;
         } else {
             return ObTableClientType.JAVA_TABLE_CLIENT;

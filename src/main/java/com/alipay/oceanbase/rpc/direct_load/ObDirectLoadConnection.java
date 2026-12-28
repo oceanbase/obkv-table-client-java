@@ -23,7 +23,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 
-import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.direct_load.exception.*;
 import com.alipay.oceanbase.rpc.direct_load.protocol.ObDirectLoadProtocol;
 import com.alipay.oceanbase.rpc.direct_load.protocol.ObDirectLoadProtocolFactory;
@@ -58,6 +58,7 @@ public class ObDirectLoadConnection {
     private boolean                             isInited           = false;
     private boolean                             isClosed           = false;
 
+    private ObVersionInfo                       versionInfo        = ObVersionInfo.UNKNOWN;
     private ObDirectLoadProtocol                protocol           = null;
 
     private LinkedList<ObDirectLoadStatement>   statementList      = null; // statement列表
@@ -177,27 +178,32 @@ public class ObDirectLoadConnection {
 
     private void initProtocol() throws ObDirectLoadException {
         // 构造一个连接, 获取版本号
-        long obVersion = 0;
         ObTable table = null;
-        synchronized (connectionFactory) { // 防止并发访问ObGlobal.OB_VERSION
-            ObGlobal.OB_VERSION = 0;
-            try {
+        try {
+            synchronized (connectionFactory) {
                 Properties properties = new Properties();
                 properties.setProperty(Property.SERVER_CONNECTION_POOL_SIZE.getKey(),
                     String.valueOf(1));
                 properties.setProperty(Property.RPC_CONNECT_TIMEOUT.getKey(),
                     String.valueOf(connectTimeout));
-                table = new ObTable.Builder(ip, port)
-                    .setLoginInfo(tenantName, userName, password, databaseName,
-                        ObTableClientType.JAVA_TABLE_CLIENT).setProperties(properties).build();
-            } catch (Exception e) {
-                throw new ObDirectLoadException(e);
+                table = buildTable(properties, ObVersionInfo.UNKNOWN);
+                versionInfo = ObVersionInfo.orUnknown(table.getVersionInfo());
             }
-            obVersion = ObGlobal.OB_VERSION;
+        } catch (Exception e) {
+            throw new ObDirectLoadException(e);
+        } finally {
+            if (table != null) {
+                table.close();
+            }
         }
-        this.protocol = ObDirectLoadProtocolFactory.getProtocol(traceId, obVersion);
+        this.protocol = ObDirectLoadProtocolFactory.getProtocol(traceId, versionInfo.getServerVersion());
         this.protocol.init();
-        table.close();
+    }
+
+    ObTable buildTable(Properties properties, ObVersionInfo version) throws Exception {
+        return new ObTable.Builder(ip, port).setVersionInfo(version)
+            .setLoginInfo(tenantName, userName, password, databaseName,
+                ObTableClientType.JAVA_TABLE_CLIENT).setProperties(properties).build();
     }
 
     public ObDirectLoadProtocol getProtocol() {
@@ -365,7 +371,7 @@ public class ObDirectLoadConnection {
         }
 
         public void init() throws ObDirectLoadException {
-            synchronized (connection.connectionFactory) { // 防止并发访问ObGlobal.OB_VERSION
+            synchronized (connection.connectionFactory) {
                 initTables();
             }
             initAvailableWriteObTableQueue();
@@ -401,10 +407,7 @@ public class ObDirectLoadConnection {
             tables = new ObTable[poolSize];
             try {
                 for (int i = 0; i < tables.length; ++i) {
-                    tables[i] = new ObTable.Builder(connection.ip, connection.port)
-                        .setLoginInfo(connection.tenantName, connection.userName,
-                            connection.password, connection.databaseName,
-                            ObTableClientType.JAVA_TABLE_CLIENT).setProperties(properties).build();
+                    tables[i] = connection.buildTable(properties, connection.versionInfo);
                 }
             } catch (Exception e) {
                 throw new ObDirectLoadException(e);

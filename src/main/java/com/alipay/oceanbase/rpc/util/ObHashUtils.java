@@ -45,6 +45,12 @@ public class ObHashUtils {
      */
     public static long varcharHash(Object varchar, ObCollationType collationType, long hashCode,
                                    ObPartFuncType partFuncType) {
+        return varcharHash(varchar, collationType, hashCode, partFuncType,
+            ObGlobal.legacyVersion().isV4OrLater());
+    }
+
+    public static long varcharHash(Object varchar, ObCollationType collationType, long hashCode,
+                                   ObPartFuncType partFuncType, boolean isV4OrLater) {
         // magic number, the same number with observer
         long seed = 0xc6a4a7935bd1e995L;
         byte[] bytes;
@@ -70,10 +76,11 @@ public class ObHashUtils {
             throw new IllegalArgumentException("varchar not supported , ObCollationType = "
                                                + collationType + " Object =" + varchar);
         }
+        boolean useModernHash = isV4OrLater || partFuncType == ObPartFuncType.KEY_V3
+                                || partFuncType == ObPartFuncType.KEY_IMPLICIT_V2;
         switch (collationType) {
             case CS_TYPE_UTF8MB4_GENERAL_CI:
-                if (partFuncType == ObPartFuncType.KEY_V3
-                    || partFuncType == ObPartFuncType.KEY_IMPLICIT_V2 || ObGlobal.obVsnMajor() >= 4) {
+                if (useModernHash) {
                     hashCode = ObHashSortUtf8mb4.obHashSortUtf8Mb4(bytes, bytes.length, hashCode,
                         seed, true);
                 } else {
@@ -82,8 +89,7 @@ public class ObHashUtils {
                 }
                 break;
             case CS_TYPE_UTF8MB4_BIN:
-                if (partFuncType == ObPartFuncType.KEY_V3
-                    || partFuncType == ObPartFuncType.KEY_IMPLICIT_V2 || ObGlobal.obVsnMajor() >= 4) {
+                if (useModernHash) {
                     hashCode = MurmurHash.hash64a(bytes, bytes.length, hashCode);
                 } else {
                     hashCode = ObHashSortUtf8mb4.obHashSortMbBin(bytes, bytes.length, hashCode,
@@ -91,8 +97,7 @@ public class ObHashUtils {
                 }
                 break;
             case CS_TYPE_BINARY:
-                if (partFuncType == ObPartFuncType.KEY_V3
-                    || partFuncType == ObPartFuncType.KEY_IMPLICIT_V2 || ObGlobal.obVsnMajor() >= 4) {
+                if (useModernHash) {
                     hashCode = MurmurHash.hash64a(bytes, bytes.length, hashCode);
                 } else {
                     hashCode = ObHashSortBin.obHashSortBin(bytes, bytes.length, hashCode, seed);
@@ -119,6 +124,12 @@ public class ObHashUtils {
      */
     public static long toHashcode(Object value, ObColumn refColumn, long hashCode,
                                   ObPartFuncType partFuncType) {
+        return toHashcode(value, refColumn, hashCode, partFuncType,
+            ObGlobal.legacyVersion().isV4OrLater());
+    }
+
+    public static long toHashcode(Object value, ObColumn refColumn, long hashCode,
+                                  ObPartFuncType partFuncType, boolean isV4OrLater) {
 
         ObObjType type = refColumn.getObObjType();
         int typeValue = type.getValue();
@@ -143,7 +154,7 @@ public class ObHashUtils {
         } else if (ObDateType.getValue() == typeValue) {
             return ObHashUtils.dateHash((Date) value, hashCode);
         } else if (ObVarcharType.getValue() == typeValue || ObCharType.getValue() == typeValue) {
-            return ObHashUtils.varcharHash(value, collationType, hashCode, partFuncType);
+            return ObHashUtils.varcharHash(value, collationType, hashCode, partFuncType, isV4OrLater);
         }
 
         throw new ClassCastException("unexpected type" + type);

@@ -55,6 +55,8 @@ public class ObTableLoginRequest extends AbstractPayload {
     private long          ttlUs;
     private String        configsStr;
     private boolean       allowDistributeCapability;
+    // Local RPC header selection only. Never serialized in the login payload.
+    private boolean       versionProbe;
 
     /*
      * Ob table login request.
@@ -385,6 +387,14 @@ public class ObTableLoginRequest extends AbstractPayload {
 
     public void setConfigsStr(String configsStr) {
         this.configsStr = configsStr;
+    }
+
+    public boolean isVersionProbe() {
+        return versionProbe;
+    }
+
+    public void setVersionProbe(boolean versionProbe) {
+        this.versionProbe = versionProbe;
     }
 
     public void setAllowDistributeCapability(boolean allowDistributeCapability) {

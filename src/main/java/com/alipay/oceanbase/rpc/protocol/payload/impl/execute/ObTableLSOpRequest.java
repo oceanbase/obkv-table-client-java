@@ -17,6 +17,7 @@
 
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute;
 
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.protocol.payload.AbstractPayload;
 import com.alipay.oceanbase.rpc.protocol.payload.Credentialable;
 import com.alipay.oceanbase.rpc.protocol.payload.Pcodes;
@@ -41,6 +42,8 @@ public class ObTableLSOpRequest extends AbstractPayload implements Credentialabl
     protected ObTableEntityType       entityType       = ObTableEntityType.KV;
     protected ObReadConsistency       consistencyLevel = ObReadConsistency.STRONG;
     private ObTableLSOperation        lsOperation      = null;
+    private ObVersionInfo             wireVersion;
+    private int                       sizedTabletCount;
     protected OHOperationType         hbaseOpType      = OHOperationType.INVALID;
 
     /*
@@ -102,9 +105,15 @@ public class ObTableLSOpRequest extends AbstractPayload implements Credentialabl
      */
     @Override
     public long getPayloadContentSize() {
-        if (payLoadContentSize == INVALID_PAYLOAD_CONTENT_SIZE) {
+        // Tablets can also be added directly through getLSOperation() after sizing.
+        int tabletCount = lsOperation.getTabletOperations().size();
+        if (payLoadContentSize == INVALID_PAYLOAD_CONTENT_SIZE || sizedTabletCount != tabletCount) {
+            if (wireVersion != null) {
+                bindQueryVersions();
+            }
             payLoadContentSize = lsOperation.getPayloadSize() + Serialization.getNeedBytes(credential) + 1 // entityType
                     + 1 /* consistencyLevel */ + 1 /* hbaseOpType */;
+            sizedTabletCount = tabletCount;
         }
         return payLoadContentSize;
     }
@@ -121,10 +130,29 @@ public class ObTableLSOpRequest extends AbstractPayload implements Credentialabl
      */
     public void addTabletOperation(ObTableTabletOp tabletOp) {
         lsOperation.addTabletOperation(tabletOp);
+        super.resetPayloadContentSize();
+    }
+
+    public void setWireVersion(ObVersionInfo version) {
+        wireVersion = ObVersionInfo.orUnknown(version);
+        super.resetPayloadContentSize();
     }
 
     public void setLsOperation(ObTableLSOperation lsOperation) {
         this.lsOperation = lsOperation;
+        super.resetPayloadContentSize();
+    }
+
+    private void bindQueryVersions() {
+        // A raw request or a redirected operation may already have cached its size.
+        lsOperation.resetPayloadContentSize();
+        for (ObTableTabletOp tablet : lsOperation.getTabletOperations()) {
+            for (ObTableSingleOp op : tablet.getSingleOperations()) {
+                if (ObTableOperationType.needEncodeQuery(op.getSingleOpType())) {
+                    op.getQuery().setVersionInfo(wireVersion);
+                }
+            }
+        }
     }
 
     /*

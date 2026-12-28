@@ -17,6 +17,8 @@
 
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute.mutate;
 
+import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.protocol.payload.AbstractPayload;
 import com.alipay.oceanbase.rpc.protocol.payload.Pcodes;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableBatchOperation;
@@ -55,19 +57,25 @@ public class ObTableQueryAndMutate extends AbstractPayload {
      */
     @Override
     public byte[] encode() {
-        byte[] bytes = new byte[(int) getPayloadSize()];
+        return encodeWithVersion(ObGlobal.legacyVersion());
+    }
+
+    public byte[] encodeWithVersion(ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
+        long size = getPayloadContentSize(version);
+        int headerLen = (int) getObUniVersionHeaderLength(getVersion(), size);
+        byte[] bytes = new byte[headerLen + (int) size];
         int idx = 0;
 
         // 0. encode header
         // ver + plen + payload
-        int headerLen = (int) getObUniVersionHeaderLength(getVersion(), getPayloadContentSize());
-        System.arraycopy(encodeObUniVersionHeader(getVersion(), getPayloadContentSize()), 0, bytes,
+        System.arraycopy(encodeObUniVersionHeader(getVersion(), size), 0, bytes,
             idx, headerLen);
         idx += headerLen;
 
         // 1. encode payload
-        int len = (int) tableQuery.getPayloadSize();
-        System.arraycopy(tableQuery.encode(), 0, bytes, idx, len);
+        int len = (int) tableQuery.getPayloadSize(version);
+        System.arraycopy(tableQuery.encodeWithVersion(version), 0, bytes, idx, len);
         idx += len;
 
         len = (int) mutations.getPayloadSize();
@@ -89,15 +97,21 @@ public class ObTableQueryAndMutate extends AbstractPayload {
      */
     @Override
     public Object decode(ByteBuf buf) {
+        return decode(buf, ObGlobal.legacyVersion());
+    }
+
+    public Object decode(ByteBuf buf, ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
         super.decode(buf);
 
         this.tableQuery = new ObTableQuery();
-        this.tableQuery.decode(buf);
+        this.tableQuery.decode(buf, version);
 
         this.mutations = new ObTableBatchOperation();
         this.mutations.decode(buf);
 
         this.returnAffectedEntity = Serialization.decodeI8(buf) == 1;
+        queryAndMutateFlag.decode(buf);
         return this;
     }
 
@@ -106,7 +120,17 @@ public class ObTableQueryAndMutate extends AbstractPayload {
      */
     @Override
     public long getPayloadContentSize() {
-        return tableQuery.getPayloadSize() //
+        return getPayloadContentSize(ObGlobal.legacyVersion());
+    }
+
+    public long getPayloadSize(ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
+        long size = getPayloadContentSize(version);
+        return getObUniVersionHeaderLength(getVersion(), size) + size;
+    }
+
+    private long getPayloadContentSize(ObVersionInfo version) {
+        return tableQuery.getPayloadSize(version) //
                + mutations.getPayloadSize() //
                + Serialization.getNeedBytes(queryAndMutateFlag.getValue()) + 1;// returnAffectedEntity
     }

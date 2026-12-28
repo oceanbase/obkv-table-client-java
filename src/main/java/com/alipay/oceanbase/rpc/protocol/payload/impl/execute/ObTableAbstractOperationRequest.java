@@ -17,15 +17,13 @@
 
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute;
 
-import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.protocol.payload.AbstractPayload;
 import com.alipay.oceanbase.rpc.protocol.payload.Constants;
 import com.alipay.oceanbase.rpc.protocol.payload.Credentialable;
 import com.alipay.oceanbase.rpc.util.ObBytesString;
 import com.alipay.oceanbase.rpc.util.Serialization;
-
-import static com.alipay.oceanbase.rpc.util.Serialization.encodeObUniVersionHeader;
-import static com.alipay.oceanbase.rpc.util.Serialization.getObUniVersionHeaderLength;
+import io.netty.buffer.ByteBuf;
 
 public abstract class ObTableAbstractOperationRequest extends AbstractPayload implements
                                                                              Credentialable {
@@ -36,6 +34,8 @@ public abstract class ObTableAbstractOperationRequest extends AbstractPayload im
     protected long                    partitionId             = Constants.INVALID_TABLET_ID;   // Constants.OB_INVALID_ID; // partition id / tabletId. 如果知道表分区id，可以用于优化，如果不知道，设定为OB_INVALID_ID
     protected ObTableEntityType       entityType              = ObTableEntityType.KV;          // entity type. 如果明确entity类型，可以用于优化，如果不知道，设定为ObTableEntityType::DYNAMIC
     protected ObReadConsistency       consistencyLevel        = ObReadConsistency.STRONG;      // read consistency level. 读一致性
+    // Retain the protected enum for subclasses. Combined flags belong to this request.
+    private int                       optionFlags             = -1;
     protected ObTableOptionFlag       option_flag             = ObTableOptionFlag.DEFAULT;
     protected boolean                 returningAffectedEntity = false;
     protected boolean                 returningAffectedRows   = false;
@@ -46,13 +46,46 @@ public abstract class ObTableAbstractOperationRequest extends AbstractPayload im
      */
     @Override
     public long getPayloadContentSize() {
-        if (ObGlobal.obVsnMajor() >= 4)
-            return Serialization.getNeedBytes(credential) + Serialization.getNeedBytes(tableName)
-                   + Serialization.getNeedBytes(tableId) + 8 + 2 + 3;
-        else
-            return Serialization.getNeedBytes(credential) + Serialization.getNeedBytes(tableName)
-                   + Serialization.getNeedBytes(tableId) + Serialization.getNeedBytes(partitionId)
-                   + 2 + 3;
+        return Serialization.getNeedBytes(credential) + Serialization.getNeedBytes(tableName)
+               + Serialization.getNeedBytes(tableId) + partitionIdSize() + 2 + 3;
+    }
+
+    // Only standalone callers of the original API can omit the target version.
+    private ObVersionInfo wireVersion;
+
+    public void setWireVersion(ObVersionInfo version) {
+        wireVersion = version;
+        resetPayloadContentSize();
+    }
+
+    protected void bindNestedRequest(ObTableAbstractOperationRequest request) {
+        if (request != null) {
+            request.setWireVersion(wireVersion);
+        }
+    }
+
+    protected ObVersionInfo wireVersion() {
+        return ObVersionInfo.orLegacy(wireVersion);
+    }
+
+    protected int partitionIdSize() {
+        return wireVersion().isV4OrLater() ? 8 : Serialization.getNeedBytes(partitionId);
+    }
+
+    protected int encodePartitionId(byte[] bytes, int idx) {
+        byte[] id = wireVersion().isV4OrLater() ? Serialization.encodeI64(partitionId)
+                : Serialization.encodeVi64(partitionId);
+        System.arraycopy(id, 0, bytes, idx, id.length);
+        return idx + id.length;
+    }
+
+    protected long decodePartitionId(ByteBuf buf) {
+        return wireVersion().isV4OrLater() ? Serialization.decodeI64(buf) : Serialization.decodeVi64(buf);
+    }
+
+    protected void decodeQueryOptions(ByteBuf buf) {
+        setOptionFlags(buf.readUnsignedByte());
+        hbaseOpType = OHOperationType.valueOf(buf.readByte());
     }
 
     protected int encodeCredential(byte[] bytes, int idx) {
@@ -72,14 +105,7 @@ public abstract class ObTableAbstractOperationRequest extends AbstractPayload im
         int len = Serialization.getNeedBytes(tableId);
         System.arraycopy(Serialization.encodeVi64(tableId), 0, bytes, idx, len);
         idx += len;
-        if (ObGlobal.obVsnMajor() >= 4) {
-            System.arraycopy(Serialization.encodeI64(partitionId), 0, bytes, idx, 8);
-            idx += 8;
-        } else {
-            len = Serialization.getNeedBytes(partitionId);
-            System.arraycopy(Serialization.encodeVi64(partitionId), 0, bytes, idx, len);
-            idx += len;
-        }
+        idx = encodePartitionId(bytes, idx);
         System.arraycopy(Serialization.encodeI8(entityType.getByteValue()), 0, bytes, idx, 1);
         idx += 1;
         return idx;
@@ -205,20 +231,43 @@ public abstract class ObTableAbstractOperationRequest extends AbstractPayload im
     /*
      * Set option flag.
      */
-    public void setOptionFlag(ObTableOptionFlag optionFlagflag) {
-        this.option_flag = optionFlagflag;
+    public void setOptionFlag(ObTableOptionFlag flag) {
+        option_flag = flag;
+        // Snapshot explicitly supplied legacy options before the shared enum changes.
+        setOptionFlags(flag.getValue());
+    }
+
+    public int getOptionFlags() {
+        return hasOptionFlags() ? optionFlags : option_flag.mask();
+    }
+
+    public void setOptionFlags(int flags) {
+        updateOptionFlags(0xff, flags);
+    }
+
+    protected boolean hasOptionFlags() {
+        return optionFlags >= 0;
+    }
+
+    protected void updateOptionFlags(int mask, int flags) {
+        optionFlags = (getOptionFlags() & ~mask) | (flags & mask);
+    }
+
+    protected void setOption(ObTableOptionFlag option, boolean enabled) {
+        int mask = option.mask();
+        updateOptionFlags(mask, enabled ? mask : 0);
     }
 
     public void setServerCanRetry(boolean canRetry) {
-        option_flag.setServerCanRetry(canRetry);
+        setOption(ObTableOptionFlag.SERVER_CAN_RETRY, canRetry);
     }
 
     public boolean getServerCanRetry() {
-        return option_flag.isServerCanRetry();
+        return (getOptionFlags() & ObTableOptionFlag.SERVER_CAN_RETRY.mask()) != 0;
     }
 
     public void setNeedTabletId(boolean needTabletId) {
-        option_flag.setNeedTabletId(needTabletId);
+        setOption(ObTableOptionFlag.DIS_NEED_TABLET_ID, needTabletId);
     }
 
     public void setHbaseOpType(OHOperationType hbaseOpType) {
@@ -230,7 +279,7 @@ public abstract class ObTableAbstractOperationRequest extends AbstractPayload im
     }
 
     public boolean getNeedTabletId() {
-        return option_flag.isNeedTabletId();
+        return (getOptionFlags() & ObTableOptionFlag.DIS_NEED_TABLET_ID.mask()) != 0;
     }
 
     /*

@@ -17,6 +17,7 @@
 
 package com.alipay.oceanbase.rpc.location;
 
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -43,6 +44,7 @@ import java.net.URL;
 import java.sql.*;
 import java.text.MessageFormat;
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -490,6 +492,15 @@ public class LocationUtil {
                                                         final ObUserAuth sysUA,
                                                         final boolean withLsId)
                                                                                throws ObTableEntryRefreshException {
+        return loadTableEntryWithPriority(serverRoster, oldTableEntry, key, connectTimeout,
+            socketTimeout, priorityTimeout, sysUA, withLsId, ObVersionInfo.UNKNOWN);
+    }
+
+    public static TableEntry loadTableEntryWithPriority(final ServerRoster serverRoster,
+        final TableEntry oldTableEntry, final TableEntryKey key, final long connectTimeout,
+        final long socketTimeout, final long priorityTimeout, final ObUserAuth sysUA,
+        final boolean withLsId, final ObVersionInfo versionInfo)
+        throws ObTableEntryRefreshException {
         return callTableEntryRefreshWithPriority(serverRoster, priorityTimeout,
             new TableEntryRefreshWithPriorityCallback<TableEntry>() {
                 @Override
@@ -500,7 +511,7 @@ public class LocationUtil {
                             TableEntry execute(Connection connection)
                                                                      throws ObTableEntryRefreshException {
                                 return getTableEntryFromRemote(connection, key, oldTableEntry,
-                                    true, withLsId);
+                                    true, withLsId, resolveVersion(connection, versionInfo));
                             }
                         });
                 }
@@ -520,6 +531,15 @@ public class LocationUtil {
                                                                 final ObUserAuth sysUA,
                                                                 boolean withLsId)
                                                                                  throws ObTableEntryRefreshException {
+        return loadTableEntryLocationWithPriority(serverRoster, key, tableEntry, tabletId,
+            connectTimeout, socketTimeout, priorityTimeout, sysUA, withLsId, ObVersionInfo.UNKNOWN);
+    }
+
+    public static TableEntry loadTableEntryLocationWithPriority(final ServerRoster serverRoster,
+        final TableEntryKey key, final TableEntry tableEntry, final Long tabletId,
+        final long connectTimeout, final long socketTimeout, final long priorityTimeout,
+        final ObUserAuth sysUA, boolean withLsId, final ObVersionInfo versionInfo)
+        throws ObTableEntryRefreshException {
 
         return callTableEntryRefreshWithPriority(serverRoster, priorityTimeout,
             new TableEntryRefreshWithPriorityCallback<TableEntry>() {
@@ -531,7 +551,7 @@ public class LocationUtil {
                             TableEntry execute(Connection connection)
                                                                      throws ObTablePartitionLocationRefreshException {
                                 return getTableEntryLocationFromRemote(connection, key, tableEntry,
-                                    tabletId, withLsId);
+                                    tabletId, withLsId, versionInfo);
                             }
                         });
                 }
@@ -547,6 +567,15 @@ public class LocationUtil {
                                                                        final ObUserAuth sysUA,
                                                                        boolean withLsId)
                                                                                         throws ObTableEntryRefreshException {
+        return loadTableEntryLocationInBatchWithPriority(serverRoster, key, tableEntry, connectTimeout,
+            socketTimeout, priorityTimeout, sysUA, withLsId, ObVersionInfo.UNKNOWN);
+    }
+
+    public static TableEntry loadTableEntryLocationInBatchWithPriority(final ServerRoster serverRoster,
+        final TableEntryKey key, final TableEntry tableEntry, final long connectTimeout,
+        final long socketTimeout, final long priorityTimeout, final ObUserAuth sysUA, boolean withLsId,
+        final ObVersionInfo versionInfo)
+        throws ObTableEntryRefreshException {
         return callTableEntryRefreshWithPriority(serverRoster, priorityTimeout,
             new TableEntryRefreshWithPriorityCallback<TableEntry>() {
                 @Override
@@ -557,7 +586,7 @@ public class LocationUtil {
                             TableEntry execute(Connection connection)
                                                                      throws ObTablePartitionLocationRefreshException {
                                 return getTableEntryLocationInBatchFromRemote(connection, key,
-                                    tableEntry, withLsId);
+                                    tableEntry, withLsId, versionInfo);
                             }
                         });
                 }
@@ -574,6 +603,14 @@ public class LocationUtil {
                                                     final long priorityTimeout,
                                                     final ObUserAuth sysUA)
                                                                            throws ObTableNotExistException {
+        return loadTableNameWithGroupName(serverRoster, key, connectTimeout, socketTimeout,
+            priorityTimeout, sysUA, ObVersionInfo.UNKNOWN);
+    }
+
+    public static String loadTableNameWithGroupName(final ServerRoster serverRoster,
+        final TableEntryKey key, final long connectTimeout, final long socketTimeout,
+        final long priorityTimeout, final ObUserAuth sysUA, final ObVersionInfo versionInfo)
+        throws ObTableNotExistException {
         Connection connection = null;
         String realTableName = "";
         String url = "";
@@ -581,6 +618,8 @@ public class LocationUtil {
         try {
             url = formatObServerUrl(addr, connectTimeout, socketTimeout);
             connection = getMetaRefreshConnection(url, sysUA);
+            // Validate the target for legacy callers without a known version.
+            resolveVersion(connection, versionInfo);
             realTableName = getTableNameByGroupNameFromRemote(connection, key);
             serverRoster.resetPriority(addr);
         } catch (ObTableNotExistException e) {
@@ -626,9 +665,6 @@ public class LocationUtil {
         String realTableName = "";
         int tenantId = -1;
         try {
-            if (ObGlobal.obVsnMajor() == 0) {
-                getObVersionFromRemote(connection);
-            }
             tenantId = checkTenantExistFromRemote(connection, key);
             ps = connection.prepareStatement(TABLE_GROUP_GET_TABLE_NAME);
             ps.setString(1, key.getTableName());
@@ -674,16 +710,46 @@ public class LocationUtil {
                                                     final ObUserAuth sysUA,
                                                     final boolean initialized)
                                                                               throws ObTableEntryRefreshException {
-        return callTableEntryRefresh(obServerAddr, key, connectTimeout, socketTimeout, sysUA,
-            initialized, new TableEntryRefreshCallback<TableEntry>() {
-                @Override
-                TableEntry execute(Connection connection) throws ObTableEntryRefreshException {
-                    return getTableEntryFromRemote(connection, key, null, initialized, false);
-                }
-            });
+        return loadTableEntryRandomly(obServerAddr, key, connectTimeout, socketTimeout, sysUA,
+            initialized, ObVersionInfo.UNKNOWN, null);
     }
 
-    private static void getObVersionFromRemote(final Connection connection)
+    public static TableEntry loadTableEntryRandomly(final ObServerAddr obServerAddr,
+        final TableEntryKey key, final long connectTimeout, final long socketTimeout,
+        final ObUserAuth sysUA, final boolean initialized, final ObVersionInfo versionInfo,
+        final Consumer<ObVersionInfo> onValidated)
+        throws ObTableEntryRefreshException {
+        // Keep the detected version local to this server attempt until the entry is validated.
+        class RootQuery extends TableEntryRefreshCallback<TableEntry> {
+            private ObVersionInfo resolved;
+
+            @Override
+            TableEntry execute(Connection connection) throws ObTableEntryRefreshException {
+                resolved = resolveVersion(connection, versionInfo);
+                return getTableEntryFromRemote(connection, key, null, initialized, false, resolved);
+            }
+        }
+        RootQuery query = new RootQuery();
+        TableEntry entry = callTableEntryRefresh(obServerAddr, key, connectTimeout, socketTimeout,
+            sysUA, initialized, query);
+        if (onValidated != null) {
+            onValidated.accept(query.resolved);
+        }
+        return entry;
+    }
+
+    private static ObVersionInfo resolveVersion(Connection connection, ObVersionInfo version) {
+        if (version != null && version.getServerVersion() != 0) {
+            return version;
+        }
+        try {
+            return getObVersionFromRemote(connection);
+        } catch (SQLException e) {
+            throw new ObTableEntryRefreshException("fail to get ob version from remote", e, true);
+        }
+    }
+
+    private static ObVersionInfo getObVersionFromRemote(final Connection connection)
                                                                            throws ObTableEntryRefreshException,
                                                                            FeatureNotSupportedException,
                                                                            SQLException {
@@ -694,7 +760,7 @@ public class LocationUtil {
             rs = ps.executeQuery();
             if (rs.next()) {
                 String versionString = rs.getString("CLUSTER_VERSION");
-                parseObVersionFromSQL(versionString);
+                return parseObVersionFromSQL(versionString);
             } else {
                 throw new ObTableEntryRefreshException("fail to get ob version from remote");
             }
@@ -744,7 +810,8 @@ public class LocationUtil {
 
     private static TableEntry getTableEntryFromRemote(final Connection connection,
                                                       TableEntryKey key, TableEntry oldTableEntry,
-                                                      boolean initialized, boolean withLsId)
+                                                      boolean initialized, boolean withLsId,
+                                                      ObVersionInfo versionInfo)
                                                                                             throws ObTableEntryRefreshException,
                                                                                             FeatureNotSupportedException {
         PreparedStatement ps = null;
@@ -759,9 +826,6 @@ public class LocationUtil {
                     if (retryTimes > 0) {
                         // wait 100 ms for server refreshing
                         Thread.sleep(sleepTime);
-                    }
-                    if (ObGlobal.obVsnMajor() == 0) {
-                        getObVersionFromRemote(connection);
                     }
                     if (tenantId == -1) {
                         tenantId = checkTenantExistFromRemote(connection, key);
@@ -784,20 +848,20 @@ public class LocationUtil {
                         // TODO: check capacity flag later
                         // fetch tablet ids when table is partition table
                         // fetch partition info
-                        fetchPartitionInfo(connection, tableEntry);
+                        fetchPartitionInfo(connection, tableEntry, versionInfo);
                         if (tableEntry.isPartitionTable()) {
                             if (null != tableEntry.getPartitionInfo()) {
                                 // fetch first range part
                                 if (null != tableEntry.getPartitionInfo().getFirstPartDesc()) {
                                     ObPartFuncType obPartFuncType = tableEntry.getPartitionInfo()
                                         .getFirstPartDesc().getPartFuncType();
-                                    fetchFirstPart(connection, tableEntry, obPartFuncType);
+                                    fetchFirstPart(connection, tableEntry, obPartFuncType, versionInfo);
                                 }
                                 // fetch sub range part
                                 if (null != tableEntry.getPartitionInfo().getSubPartDesc()) {
                                     ObPartFuncType subPartFuncType = tableEntry.getPartitionInfo()
                                         .getSubPartDesc().getPartFuncType();
-                                    fetchSubPart(connection, tableEntry, subPartFuncType);
+                                    fetchSubPart(connection, tableEntry, subPartFuncType, versionInfo);
                                 }
                             }
                         }
@@ -817,7 +881,7 @@ public class LocationUtil {
                                     tablets = partTabletIdMap.values().toArray(new Long[0]);
                                 }
                                 getTableEntryLocationFromRemote(connection, key, tableEntry,
-                                    tableEntry.getPartitionNum(), tablets, withLsId);
+                                    tableEntry.getPartitionNum(), tablets, withLsId, versionInfo);
                                 tableEntry.getPartitionEntry().setLastRefreshAllTime(
                                     System.currentTimeMillis());
                             }
@@ -1020,6 +1084,14 @@ public class LocationUtil {
                                                                                      throws ObTablePartitionLocationRefreshException,
                                                                                      ObTableEntryRefreshException,
                                                                                      ObTableSchemaVersionMismatchException {
+        return getTableEntryLocationInBatchFromRemote(connection, key, tableEntry, withLsId,
+            ObVersionInfo.UNKNOWN);
+    }
+
+    private static TableEntry getTableEntryLocationInBatchFromRemote(final Connection connection,
+        TableEntryKey key, TableEntry tableEntry, boolean withLsId, final ObVersionInfo versionInfo)
+        throws ObTablePartitionLocationRefreshException, ObTableEntryRefreshException,
+               ObTableSchemaVersionMismatchException {
         try {
             int tenantId = checkTenantExistFromRemote(connection, key);
             Long[] tablets = null;
@@ -1028,7 +1100,7 @@ public class LocationUtil {
                     .toArray(new Long[0]);
             }
             getTableEntryLocationFromRemote(connection, key, tableEntry,
-                tableEntry.getPartitionNum(), tablets, false);
+                tableEntry.getPartitionNum(), tablets, false, versionInfo);
             // only if the server has no distribution capacity and this table is partitioned table,
             // the process of fetching lsId need to be separated with the process of fetch tablets location
             // because __all_virtual_tablet_to_ls makes severe impact on performance
@@ -1060,6 +1132,13 @@ public class LocationUtil {
                                                              TableEntry tableEntry, Long tabletId,
                                                              boolean withLsId)
                                                                               throws ObTablePartitionLocationRefreshException {
+        return getTableEntryLocationFromRemote(connection, key, tableEntry, tabletId, withLsId,
+            ObVersionInfo.UNKNOWN);
+    }
+
+    private static TableEntry getTableEntryLocationFromRemote(Connection connection, TableEntryKey key,
+        TableEntry tableEntry, Long tabletId, boolean withLsId, final ObVersionInfo versionInfo)
+        throws ObTablePartitionLocationRefreshException {
         PreparedStatement ps = null;
         ResultSet rs = null;
         ObPartitionEntry partitionEntry = tableEntry.getPartitionEntry();
@@ -1071,6 +1150,7 @@ public class LocationUtil {
             return tableEntry;
         }
         try {
+            ObVersionInfo resolved = resolveVersion(connection, versionInfo);
             ps = connection.prepareStatement(sql);
             if (withLsId) {
                 ps.setString(1, key.getTenantName());
@@ -1086,7 +1166,7 @@ public class LocationUtil {
             }
             rs = ps.executeQuery();
             getPartitionLocationFromResultSetByTablet(tableEntry, rs, partitionEntry, tabletId,
-                withLsId);
+                withLsId, resolved);
         } catch (SQLException e) {
             // cannot execute sql, maybe some of the observers have been killed
             RUNTIME.error(LCD.convert("01-00010"), key, tableEntry, e.getMessage());
@@ -1128,6 +1208,14 @@ public class LocationUtil {
                                                              boolean withLsId)
                                                                               throws ObTablePartitionLocationRefreshException,
                                                                               SQLException {
+        return getTableEntryLocationFromRemote(connection, key, tableEntry, partitionNum, tablets,
+            withLsId, ObVersionInfo.UNKNOWN);
+    }
+
+    private static TableEntry getTableEntryLocationFromRemote(final Connection connection,
+        TableEntryKey key, TableEntry tableEntry, long partitionNum, Long[] tablets, boolean withLsId,
+        final ObVersionInfo versionInfo)
+        throws ObTablePartitionLocationRefreshException, SQLException {
         PreparedStatement ps = null;
         ResultSet rs = null;
         ObPartitionEntry partitionEntry = tableEntry.getPartitionEntry();
@@ -1135,6 +1223,7 @@ public class LocationUtil {
             partitionEntry = new ObPartitionEntry();
         }
 
+        ObVersionInfo resolved = resolveVersion(connection, versionInfo);
         int epoch = (partitionNum % MAX_TABLET_BATCH_NUMS == 0) ? (int) ((partitionNum / MAX_TABLET_BATCH_NUMS))
             : (int) ((partitionNum / MAX_TABLET_BATCH_NUMS) + 1);
         for (int i = 0; i < epoch; i++) {
@@ -1159,7 +1248,7 @@ public class LocationUtil {
 
                 rs = ps.executeQuery();
                 partitionEntry = getPartitionLocationFromResultSet(tableEntry, rs, partitionEntry,
-                    withLsId);
+                    withLsId, resolved);
             } catch (SQLException e) {
                 RUNTIME.error(LCD.convert("01-00010"), key, partitionNum, tableEntry, e);
                 logger.error("getTableEntryLocationFromRemote meet SQLException", e);
@@ -1304,10 +1393,9 @@ public class LocationUtil {
         return indexInfo;
     }
 
-    private static void fetchFirstPart(final Connection connection, TableEntry tableEntry, ObPartFuncType obPartFuncType)
-                                                                                                                   throws ObTablePartitionInfoRefreshException,
-                                                                                                                          ObTableSchemaVersionMismatchException,
-                                                                                                                          SQLException {
+    private static void fetchFirstPart(final Connection connection, TableEntry tableEntry,
+        ObPartFuncType obPartFuncType, ObVersionInfo versionInfo)
+        throws ObTablePartitionInfoRefreshException, ObTableSchemaVersionMismatchException, SQLException {
         String tableName = "";
         TableEntryKey key = tableEntry.getTableEntryKey();
         if (key != null) {
@@ -1318,7 +1406,7 @@ public class LocationUtil {
         PreparedStatement ps = null;
         ResultSet rs = null;
         try {
-            if (ObGlobal.isSchemaVersionSupport()) {
+            if (versionInfo.isSchemaVersionSupport()) {
                 ps = connection.prepareStatement(PROXY_FIRST_PARTITION_SQL_V2);
             } else {
                 ps = connection.prepareStatement(PROXY_FIRST_PARTITION_SQL);
@@ -1331,7 +1419,7 @@ public class LocationUtil {
             if (obPartFuncType.isRangePart()) {
                 List<List<byte[]>> highBoundVals = new ArrayList<>();
                 List<ObComparableKV<ObPartitionKey, Long>> bounds = parseFirstPartRange(rs,
-                    tableEntry, highBoundVals);
+                    tableEntry, highBoundVals, versionInfo);
                 ((ObRangePartDesc) tableEntry.getPartitionInfo().getFirstPartDesc())
                     .setBounds(bounds);
                 ((ObRangePartDesc) tableEntry.getPartitionInfo().getFirstPartDesc())
@@ -1343,7 +1431,7 @@ public class LocationUtil {
                 }
 
             } else if (obPartFuncType.isListPart()) {
-                Map<ObPartitionKey, Long> sets = parseFirstPartSets(rs, tableEntry);
+                Map<ObPartitionKey, Long> sets = parseFirstPartSets(rs, tableEntry, versionInfo);
                 ((ObListPartDesc) tableEntry.getPartitionInfo().getFirstPartDesc()).setSets(sets);
                 if (logger.isInfoEnabled()) {
                     logger.info(format("uuid:%s, get first list sets from remote for %s, sets=%s",
@@ -1351,7 +1439,7 @@ public class LocationUtil {
                 }
             } else if (obPartFuncType.isKeyPart() || obPartFuncType.isHashPart()) {
                 tableEntry.getPartitionInfo().setPartTabletIdMap(
-                    parseFirstPartKeyHash(rs, tableEntry));
+                    parseFirstPartKeyHash(rs, tableEntry, versionInfo));
             }
         } catch (SQLException e) {
             throw e;
@@ -1379,10 +1467,9 @@ public class LocationUtil {
         }
     }
 
-    private static void fetchSubPart(final Connection connection, TableEntry tableEntry, ObPartFuncType subPartFuncType)
-                                                                                                                  throws ObTablePartitionInfoRefreshException,
-                                                                                                                         ObTableSchemaVersionMismatchException,
-                                                                                                                         SQLException {
+    private static void fetchSubPart(final Connection connection, TableEntry tableEntry,
+        ObPartFuncType subPartFuncType, ObVersionInfo versionInfo)
+        throws ObTablePartitionInfoRefreshException, ObTableSchemaVersionMismatchException, SQLException {
         String tableName = "";
         TableEntryKey key = tableEntry.getTableEntryKey();
         if (key != null) {
@@ -1393,7 +1480,7 @@ public class LocationUtil {
         PreparedStatement pstmt = null;
         ResultSet rs = null;
         try {
-            if (ObGlobal.isSchemaVersionSupport()) {
+            if (versionInfo.isSchemaVersionSupport()) {
                 pstmt = connection.prepareStatement(PROXY_SUB_PARTITION_SQL_V2);
             } else {
                 pstmt = connection.prepareStatement(PROXY_SUB_PARTITION_SQL);
@@ -1406,7 +1493,7 @@ public class LocationUtil {
             if (subPartFuncType.isRangePart()) {
                 List<List<byte[]>> highBoundVals = new ArrayList<>();
                 List<ObComparableKV<ObPartitionKey, Long>> bounds = parseSubPartRange(rs,
-                    tableEntry, highBoundVals);
+                    tableEntry, highBoundVals, versionInfo);
                 ((ObRangePartDesc) tableEntry.getPartitionInfo().getSubPartDesc())
                     .setBounds(bounds);
                 ((ObRangePartDesc) tableEntry.getPartitionInfo().getSubPartDesc())
@@ -1416,7 +1503,7 @@ public class LocationUtil {
                         uuid, tableName, objectMapper.writeValueAsString(bounds)));
                 }
             } else if (subPartFuncType.isListPart()) {
-                Map<ObPartitionKey, Long> sets = parseSubPartSets(rs, tableEntry);
+                Map<ObPartitionKey, Long> sets = parseSubPartSets(rs, tableEntry, versionInfo);
                 ((ObListPartDesc) tableEntry.getPartitionInfo().getSubPartDesc()).setSets(sets);
                 if (logger.isInfoEnabled()) {
                     logger.info(format("uuid:%s, get sub list sets from remote, sets=%s", uuid,
@@ -1424,7 +1511,7 @@ public class LocationUtil {
                 }
             } else if (subPartFuncType.isKeyPart() || subPartFuncType.isHashPart()) {
                 tableEntry.getPartitionInfo().setPartTabletIdMap(
-                    parseSubPartKeyHash(rs, tableEntry));
+                    parseSubPartKeyHash(rs, tableEntry, versionInfo));
             }
         } catch (SQLException e) {
             throw e;
@@ -1496,12 +1583,9 @@ public class LocationUtil {
     }
 
     private static ObPartitionEntry getPartitionLocationFromResultSetByTablet(TableEntry tableEntry,
-                                                                              ResultSet rs,
-                                                                              ObPartitionEntry partitionEntry,
-                                                                              long tabletId,
-                                                                              boolean withLsId)
-                                                                                               throws SQLException,
-                                                                                               ObTablePartitionLocationRefreshException {
+        ResultSet rs, ObPartitionEntry partitionEntry, long tabletId, boolean withLsId,
+        ObVersionInfo versionInfo)
+        throws SQLException, ObTablePartitionLocationRefreshException {
 
         if (partitionEntry == null || tableEntry == null) {
             throw new IllegalArgumentException("partitionEntry: " + partitionEntry
@@ -1513,7 +1597,7 @@ public class LocationUtil {
         Map<Long, Long> tabletLsMap = partitionEntry.getTabletLsIdMap();
 
         while (rs.next()) {
-            if (ObGlobal.isSchemaVersionSupport()) {
+            if (versionInfo.isSchemaVersionSupport()) {
                 long curSchemaVersion = rs.getLong("schema_version");
                 String errMsg = "getPartitionLocationFromResultSetByTablet schema_version does not match for table: "
                                 + tableEntry.getTableEntryKey().getTableName()
@@ -1580,12 +1664,9 @@ public class LocationUtil {
     /**
      * get all tablets' locations from the tableEntry
      * */
-    private static ObPartitionEntry getPartitionLocationFromResultSet(TableEntry tableEntry,
-                                                                      ResultSet rs,
-                                                                      ObPartitionEntry partitionEntry,
-                                                                      boolean withLsId)
-                                                                                       throws SQLException,
-                                                                                       ObTablePartitionLocationRefreshException {
+    private static ObPartitionEntry getPartitionLocationFromResultSet(TableEntry tableEntry, ResultSet rs,
+        ObPartitionEntry partitionEntry, boolean withLsId, ObVersionInfo versionInfo)
+        throws SQLException, ObTablePartitionLocationRefreshException {
         if (partitionEntry == null || tableEntry == null) {
             throw new IllegalArgumentException("partitionEntry: " + partitionEntry
                                                + " tableEntry: " + tableEntry);
@@ -1593,7 +1674,7 @@ public class LocationUtil {
         long schemaVersion = tableEntry.getSchemaVersion();
         Map<Long, Long> tabletLsIdMap = partitionEntry.getTabletLsIdMap();
         while (rs.next()) {
-            if (ObGlobal.isSchemaVersionSupport()) {
+            if (versionInfo.isSchemaVersionSupport()) {
                 long curSchemaVersion = rs.getLong("schema_version");
                 String errMsg = "getPartitionLocationFromResultSet schema_version does not match for table: "
                                 + tableEntry.getTableEntryKey().getTableName()
@@ -1683,14 +1764,14 @@ public class LocationUtil {
         return replica;
     }
 
-    private static void fetchPartitionInfo(final Connection connection, TableEntry tableEntry)
-                                                                                              throws ObTablePartitionInfoRefreshException,
-                                                                                              SQLException {
+    private static void fetchPartitionInfo(final Connection connection, TableEntry tableEntry,
+        ObVersionInfo versionInfo)
+        throws ObTablePartitionInfoRefreshException, SQLException {
         PreparedStatement pstmt = null;
         ResultSet rs = null;
         ObPartitionInfo info = null;
         try {
-            if (ObGlobal.isSchemaVersionSupport()) {
+            if (versionInfo.isSchemaVersionSupport()) {
                 pstmt = connection.prepareStatement(PROXY_PART_INFO_SQL_V2);
             } else {
                 pstmt = connection.prepareStatement(PROXY_PART_INFO_SQL);
@@ -1700,7 +1781,7 @@ public class LocationUtil {
             pstmt.setLong(3, Long.MAX_VALUE);
 
             rs = pstmt.executeQuery();
-            info = parsePartitionInfo(rs, tableEntry);
+            info = parsePartitionInfo(rs, tableEntry, versionInfo);
 
             tableEntry.setPartitionInfo(info);
         } catch (SQLException e) {
@@ -1730,16 +1811,15 @@ public class LocationUtil {
 
     }
 
-    private static ObPartitionInfo parsePartitionInfo(ResultSet rs, TableEntry tableEntry)
-                                                                                          throws IllegalArgumentException,
-                                                                                          GenerateColumnParseException,
-                                                                                          SQLException,
-                                                                                          ObTableSchemaVersionMismatchException {
+    private static ObPartitionInfo parsePartitionInfo(ResultSet rs, TableEntry tableEntry,
+        ObVersionInfo versionInfo)
+        throws IllegalArgumentException, GenerateColumnParseException, SQLException,
+               ObTableSchemaVersionMismatchException {
         ObPartitionInfo info = new ObPartitionInfo();
         boolean isFirstRow = true;
         long schemaVersion = tableEntry.getSchemaVersion();
         while (rs.next()) {
-            if (ObGlobal.isSchemaVersionSupport()) {
+            if (versionInfo.isSchemaVersionSupport()) {
                 long curSchemaVersion = rs.getLong("schema_version");
                 String errMsg = "parsePartitionInfo schema_version does not match for table: "
                                 + tableEntry.getTableEntryKey().getTableName()
@@ -1755,7 +1835,7 @@ public class LocationUtil {
 
                 // get first part
                 if (info.getLevel().getIndex() >= ObPartitionLevel.LEVEL_ONE.getIndex()) {
-                    ObPartDesc partDesc = buildPartDesc(ObPartitionLevel.LEVEL_ONE, rs);
+                    ObPartDesc partDesc = buildPartDesc(ObPartitionLevel.LEVEL_ONE, rs, versionInfo.isV4OrLater());
                     if (partDesc == null) {
                         logger.warn("fail to build first part");
                     } else {
@@ -1765,7 +1845,7 @@ public class LocationUtil {
 
                 // get sub part
                 if (info.getLevel().getIndex() == ObPartitionLevel.LEVEL_TWO.getIndex()) {
-                    ObPartDesc partDesc = buildPartDesc(ObPartitionLevel.LEVEL_TWO, rs);
+                    ObPartDesc partDesc = buildPartDesc(ObPartitionLevel.LEVEL_TWO, rs, versionInfo.isV4OrLater());
                     if (partDesc == null) {
                         logger.warn("fail to build sub part");
                     } else {
@@ -1844,7 +1924,7 @@ public class LocationUtil {
         return info;
     }
 
-    private static ObPartDesc buildPartDesc(ObPartitionLevel level, ResultSet rs)
+    private static ObPartDesc buildPartDesc(ObPartitionLevel level, ResultSet rs, boolean isV4OrLater)
                                                                                  throws SQLException {
         ObPartDesc partDesc = null;
         String partLevelPrefix = (level == ObPartitionLevel.LEVEL_TWO ? "sub_" : "");
@@ -1874,7 +1954,7 @@ public class LocationUtil {
             hashDesc.setPartSpace(rs.getInt(partLevelPrefix + "part_space"));
             partDesc = hashDesc;
         } else if (partType.isKeyPart()) {
-            ObKeyPartDesc keyPartDesc = new ObKeyPartDesc();
+            ObKeyPartDesc keyPartDesc = new ObKeyPartDesc(isV4OrLater);
             keyPartDesc.setPartFuncType(partType);
             keyPartDesc.setPartExpr(partExpr);
             keyPartDesc.setPartNum(rs.getInt(partLevelPrefix + "part_num"));
@@ -1953,62 +2033,51 @@ public class LocationUtil {
         return partNameIdMap;
     }
 
-    private static Map<Long, Long> parseFirstPartKeyHash(ResultSet rs, TableEntry tableEntry)
-                                                                                             throws SQLException,
-                                                                                             IllegalArgumentException,
-                                                                                             FeatureNotSupportedException {
-        return parseKeyHashPart(rs, tableEntry, false);
+    private static Map<Long, Long> parseFirstPartKeyHash(ResultSet rs, TableEntry tableEntry,
+        ObVersionInfo versionInfo)
+        throws SQLException, IllegalArgumentException, FeatureNotSupportedException {
+        return parseKeyHashPart(rs, tableEntry, false, versionInfo);
     }
 
     private static List<ObComparableKV<ObPartitionKey, Long>> parseFirstPartRange(ResultSet rs,
-                                                                                  TableEntry tableEntry,
-                                                                                  List<List<byte[]>> highBoundVals)
-                                                                                                                   throws SQLException,
-                                                                                                                   IllegalArgumentException,
-                                                                                                                   FeatureNotSupportedException {
-        return parseRangePart(rs, tableEntry, highBoundVals, false);
+        TableEntry tableEntry, List<List<byte[]>> highBoundVals, ObVersionInfo versionInfo)
+        throws SQLException, IllegalArgumentException, FeatureNotSupportedException {
+        return parseRangePart(rs, tableEntry, highBoundVals, false, versionInfo);
     }
 
-    private static Map<ObPartitionKey, Long> parseFirstPartSets(ResultSet rs, TableEntry tableEntry)
-                                                                                                    throws SQLException,
-                                                                                                    IllegalArgumentException,
-                                                                                                    FeatureNotSupportedException {
-        return parseListPartSets(rs, tableEntry, false);
+    private static Map<ObPartitionKey, Long> parseFirstPartSets(ResultSet rs, TableEntry tableEntry,
+        ObVersionInfo versionInfo)
+        throws SQLException, IllegalArgumentException, FeatureNotSupportedException {
+        return parseListPartSets(rs, tableEntry, false, versionInfo);
     }
 
     private static List<ObComparableKV<ObPartitionKey, Long>> parseSubPartRange(ResultSet rs,
-                                                                                TableEntry tableEntry,
-                                                                                List<List<byte[]>> highBoundVals)
-                                                                                                                 throws SQLException,
-                                                                                                                 IllegalArgumentException,
-                                                                                                                 FeatureNotSupportedException {
-        return parseRangePart(rs, tableEntry, highBoundVals, true);
+        TableEntry tableEntry, List<List<byte[]>> highBoundVals, ObVersionInfo versionInfo)
+        throws SQLException, IllegalArgumentException, FeatureNotSupportedException {
+        return parseRangePart(rs, tableEntry, highBoundVals, true, versionInfo);
     }
 
-    private static Map<ObPartitionKey, Long> parseSubPartSets(ResultSet rs, TableEntry tableEntry)
-                                                                                                  throws SQLException,
-                                                                                                  IllegalArgumentException,
-                                                                                                  FeatureNotSupportedException {
-        return parseListPartSets(rs, tableEntry, true);
+    private static Map<ObPartitionKey, Long> parseSubPartSets(ResultSet rs, TableEntry tableEntry,
+        ObVersionInfo versionInfo)
+        throws SQLException, IllegalArgumentException, FeatureNotSupportedException {
+        return parseListPartSets(rs, tableEntry, true, versionInfo);
     }
 
-    private static Map<Long, Long> parseSubPartKeyHash(ResultSet rs, TableEntry tableEntry)
-                                                                                           throws SQLException,
-                                                                                           IllegalArgumentException,
-                                                                                           FeatureNotSupportedException {
-        return parseKeyHashPart(rs, tableEntry, true);
+    private static Map<Long, Long> parseSubPartKeyHash(ResultSet rs, TableEntry tableEntry,
+        ObVersionInfo versionInfo)
+        throws SQLException, IllegalArgumentException, FeatureNotSupportedException {
+        return parseKeyHashPart(rs, tableEntry, true, versionInfo);
     }
 
     private static Map<Long, Long> parseKeyHashPart(ResultSet rs, TableEntry tableEntry,
-                                                    boolean isSubPart) throws SQLException,
-                                                                      IllegalArgumentException,
-                                                                      FeatureNotSupportedException,
-                                                                      ObTableSchemaVersionMismatchException {
+        boolean isSubPart, ObVersionInfo versionInfo)
+        throws SQLException, IllegalArgumentException, FeatureNotSupportedException,
+               ObTableSchemaVersionMismatchException {
         long idx = 0L;
         long schemaVersion = tableEntry.getSchemaVersion();
         Map<Long, Long> partTabletIdMap = new HashMap<Long, Long>();
         while (rs.next()) {
-            if (ObGlobal.isSchemaVersionSupport()) {
+            if (versionInfo.isSchemaVersionSupport()) {
                 long curSchemaVersion = rs.getLong("schema_version");
                 String errMsg = "parseKeyHashPart schema_version does not match for table: "
                                 + tableEntry.getTableEntryKey().getTableName() + ", is sub part: "
@@ -2050,13 +2119,10 @@ public class LocationUtil {
     }
 
     private static List<ObComparableKV<ObPartitionKey, Long>> parseRangePart(ResultSet rs,
-                                                                             TableEntry tableEntry,
-                                                                             List<List<byte[]>> highBoundVals,
-                                                                             boolean isSubPart)
-                                                                                               throws SQLException,
-                                                                                               IllegalArgumentException,
-                                                                                               FeatureNotSupportedException,
-                                                                                               ObTableSchemaVersionMismatchException {
+        TableEntry tableEntry, List<List<byte[]>> highBoundVals, boolean isSubPart,
+        ObVersionInfo versionInfo)
+        throws SQLException, IllegalArgumentException, FeatureNotSupportedException,
+               ObTableSchemaVersionMismatchException {
         ObPartDesc partDesc = tableEntry.getPartitionInfo().getFirstPartDesc();
         if (isSubPart) {
             partDesc = tableEntry.getPartitionInfo().getSubPartDesc();
@@ -2069,7 +2135,7 @@ public class LocationUtil {
         ObPartDesc subRangePartDesc = tableEntry.getPartitionInfo().getSubPartDesc();
         long idx = 0L;
         while (rs.next()) {
-            if (ObGlobal.isSchemaVersionSupport()) {
+            if (versionInfo.isSchemaVersionSupport()) {
                 long curSchemaVersion = rs.getLong("schema_version");
                 String errMsg = "parseRangePart schema_version does not match for table: "
                                 + tableEntry.getTableEntryKey().getTableName() + ", is sub part: "
@@ -2150,11 +2216,9 @@ public class LocationUtil {
     }
 
     private static Map<ObPartitionKey, Long> parseListPartSets(ResultSet rs, TableEntry tableEntry,
-                                                               boolean isSubPart)
-                                                                                 throws SQLException,
-                                                                                 IllegalArgumentException,
-                                                                                 FeatureNotSupportedException,
-                                                                                 ObTableSchemaVersionMismatchException {
+        boolean isSubPart, ObVersionInfo versionInfo)
+        throws SQLException, IllegalArgumentException, FeatureNotSupportedException,
+               ObTableSchemaVersionMismatchException {
         // tableEntry.getPartInfo() will not be null
         ObPartDesc partDesc = tableEntry.getPartitionInfo().getFirstPartDesc();
         if (isSubPart) {
@@ -2167,7 +2231,7 @@ public class LocationUtil {
         Map<Long, Long> partTabletIdMap = new HashMap<Long, Long>();
         long idx = 0L;
         while (rs.next()) {
-            if (ObGlobal.isSchemaVersionSupport()) {
+            if (versionInfo.isSchemaVersionSupport()) {
                 long curSchemaVersion = rs.getLong("schema_version");
                 String errMsg = "parseListPartSets schema_version does not match for table: "
                                 + tableEntry.getTableEntryKey().getTableName()
@@ -2468,28 +2532,37 @@ public class LocationUtil {
         return str.substring(start, end);
     }
 
-    private static void parseObVersionFromSQL(String serverVersion)
+    static ObVersionInfo parseObVersionFromSQL(String serverVersion)
                                                                    throws FeatureNotSupportedException {
+        if (serverVersion == null) {
+            throw new FeatureNotSupportedException("Missing SQL cluster version");
+        }
         // serverVersion is like "4.2.1.0"
         Pattern pattern = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)\\.(\\d+)");
         Matcher matcher = pattern.matcher(serverVersion);
-        if (matcher.find() && ObGlobal.OB_VERSION == 0) {
-            ObGlobal.OB_VERSION = ObGlobal.calcVersion(Integer.parseInt(matcher.group(1)),
+        if (matcher.find()) {
+            long version = ObGlobal.calcVersion(Integer.parseInt(matcher.group(1)),
                 (short) Integer.parseInt(matcher.group(2)),
                 (byte) Integer.parseInt(matcher.group(3)),
                 (byte) Integer.parseInt(matcher.group(4)));
-            if (ObGlobal.obVsnMajor() < 4) {
+            if (ObGlobal.getObVsnMajor(version) < 4) {
                 throw new FeatureNotSupportedException(
                     "The current client version supports only server version greater than or equal to 4.0.0.0");
             }
+            return new ObVersionInfo(version, 0);
+        }
+        throw new FeatureNotSupportedException("Invalid cluster version: " + serverVersion);
+    }
+
+    /** @deprecated Use parseLoginVersion for a target-specific result. */
+    @Deprecated
+    public static void parseObVerionFromLogin(String serverVersion) {
+        if (ObGlobal.OB_VERSION == 0) {
+            ObGlobal.initializeLegacyVersion(parseLoginVersion(serverVersion));
         }
     }
 
-    public static void parseObVerionFromLogin(String serverVersion)
-                                                                   throws FeatureNotSupportedException {
-        if (ObGlobal.OB_VERSION != 0) {
-            return;
-        }
+    public static ObVersionInfo parseLoginVersion(String serverVersion) {
         if (serverVersion == null) {
             throw new FeatureNotSupportedException("Failed to get server version from login result");
         }
@@ -2517,14 +2590,13 @@ public class LocationUtil {
         Pattern obProxyVersionPattern = Pattern
             .compile("(?i)\\bObproxy\\s+v?(\\d+)\\.(\\d+)\\.(\\d+)\\.(\\d+)");
         Matcher obProxyMatcher = obProxyVersionPattern.matcher(serverVersion);
-        long obProxyVersion = ObGlobal.OB_PROXY_VERSION;
+        long obProxyVersion = 0;
         if (obProxyMatcher.find()) {
             obProxyVersion = ObGlobal.calcVersion(Integer.parseInt(obProxyMatcher.group(1)),
                 (short) Integer.parseInt(obProxyMatcher.group(2)),
                 (byte) Integer.parseInt(obProxyMatcher.group(3)),
                 (byte) Integer.parseInt(obProxyMatcher.group(4)));
         }
-        ObGlobal.OB_PROXY_VERSION = obProxyVersion;
-        ObGlobal.OB_VERSION = obVersion;
+        return new ObVersionInfo(obVersion, obProxyVersion);
     }
 }

@@ -28,16 +28,24 @@ public enum ObTableOptionFlag {
     SERVER_CAN_RETRY(1 << 3),
     DIS_NEED_TABLET_ID(1 << 4);
 
+    // Request codecs use the immutable mask. Keep value for legacy enum setters.
+    private final int                              mask;
     private int                                    value;
     private static Map<Integer, ObTableOptionFlag> map = new HashMap<Integer, ObTableOptionFlag>();
 
     ObTableOptionFlag(int value) {
+        this.mask = value;
         this.value = value;
+    }
+
+    /** Original protocol bit, independent of changes made through legacy setters. */
+    public int mask() {
+        return mask;
     }
 
     static {
         for (ObTableOptionFlag type : ObTableOptionFlag.values()) {
-            map.put(type.value, type);
+            map.put(type.mask, type);
         }
     }
 
@@ -67,7 +75,7 @@ public enum ObTableOptionFlag {
      */
     public void setReturningRowkey(boolean returningRowKey) {
         if (returningRowKey) {
-            this.value |= RETURNING_ROWKEY.value;
+            this.value |= RETURNING_ROWKEY.mask;
         }
     }
 
@@ -75,14 +83,14 @@ public enum ObTableOptionFlag {
      * Get isReturningRowKey.
      */
     public boolean isReturningRowKey() {
-        return (this.value & RETURNING_ROWKEY.value) != 0;
+        return (this.value & RETURNING_ROWKEY.mask) != 0;
     }
 
     /*
      * Get usePut.
      */
     public boolean isUsePut() {
-        return (this.value & USE_PUT.value) != 0;
+        return (this.value & USE_PUT.mask) != 0;
     }
 
     /*
@@ -90,43 +98,43 @@ public enum ObTableOptionFlag {
      */
     public void setUsePut(boolean usePut) {
         if (usePut) {
-            this.value |= USE_PUT.value;
+            this.value |= USE_PUT.mask;
         }
     }
 
     public boolean isReturnOneResult() {
-        return (this.value & RETURN_ONE_RES.value) != 0;
+        return (this.value & RETURN_ONE_RES.mask) != 0;
     }
 
     public void setReturnOneResult(boolean returnOneResult) {
         if (returnOneResult) {
-            this.value |= RETURN_ONE_RES.value;
+            this.value |= RETURN_ONE_RES.mask;
         } else {
-            this.value &= ~(RETURN_ONE_RES.value);
+            this.value &= ~RETURN_ONE_RES.mask;
         }
     }
 
     public boolean isServerCanRetry() {
-        return (this.value & SERVER_CAN_RETRY.value) != 0;
+        return (this.value & SERVER_CAN_RETRY.mask) != 0;
     }
 
     public void setServerCanRetry(boolean serverCanRetry) {
         if (serverCanRetry) {
-            this.value |= SERVER_CAN_RETRY.value;
+            this.value |= SERVER_CAN_RETRY.mask;
         } else {
-            this.value &= ~(SERVER_CAN_RETRY.value);
+            this.value &= ~SERVER_CAN_RETRY.mask;
         }
     }
 
     public boolean isNeedTabletId() {
-        return (this.value & DIS_NEED_TABLET_ID.value) != 0;
+        return (this.value & DIS_NEED_TABLET_ID.mask) != 0;
     }
 
     public void setNeedTabletId(boolean needTabletId) {
         if (needTabletId) {
-            this.value |= DIS_NEED_TABLET_ID.value;
+            this.value |= DIS_NEED_TABLET_ID.mask;
         } else {
-            this.value &= ~(DIS_NEED_TABLET_ID.value);
+            this.value &= ~DIS_NEED_TABLET_ID.mask;
         }
     }
 }

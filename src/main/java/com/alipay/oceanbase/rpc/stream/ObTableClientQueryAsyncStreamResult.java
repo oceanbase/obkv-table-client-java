@@ -56,6 +56,7 @@ public class ObTableClientQueryAsyncStreamResult extends AbstractQueryStreamResu
         // init request
         ObTableQueryRequest request = new ObTableQueryRequest();
         request.setTableName(tableName);
+        request.setOptionFlags(optionFlags);
         request.setTableQuery(tableQuery);
         request.setEntityType(entityType);
         request.setConsistencyLevel(getReadConsistency());
