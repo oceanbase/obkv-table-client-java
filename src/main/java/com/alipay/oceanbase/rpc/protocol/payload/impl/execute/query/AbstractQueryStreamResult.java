@@ -62,6 +62,7 @@ public abstract class AbstractQueryStreamResult extends AbstractPayload implemen
     protected String                                                           indexTableName;
     protected ObTableEntityType                                                entityType;
     protected OHOperationType                                                  hbaseOpType = OHOperationType.INVALID;
+    protected int                                                              optionFlags;
     protected Map<Long, ObPair<Long, ObTableParam>>                            expectant;
     protected List<String>                                                     cacheProperties     = new LinkedList<String>();
     protected LinkedList<List<ObObj>>                                          cacheRows           = new LinkedList<List<ObObj>>();
@@ -978,6 +979,10 @@ public abstract class AbstractQueryStreamResult extends AbstractPayload implemen
 
     public OHOperationType getHbaseOpType() {
         return hbaseOpType;
+    }
+
+    public void setOptionFlags(int optionFlags) {
+        this.optionFlags = optionFlags;
     }
 
     public void setHbaseOpType(OHOperationType hbaseOpType) {

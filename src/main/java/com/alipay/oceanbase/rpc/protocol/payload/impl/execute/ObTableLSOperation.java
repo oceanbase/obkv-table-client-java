@@ -255,6 +255,7 @@ public class ObTableLSOperation extends AbstractPayload {
      */
     public void addTabletOperation(ObTableTabletOp tabletOperation) {
         this.tabletOperations.add(tabletOperation);
+        super.resetPayloadContentSize();
         int length = this.tabletOperations.size();
 
         // set column names

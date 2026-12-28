@@ -80,8 +80,8 @@ public class ObTableSingleOpQuery extends ObTableQuery {
         System.arraycopy(Serialization.encodeVi64(keyRanges.size()), 0, bytes, idx, len);
         idx += len;
         for (ObNewRange range : keyRanges) {
-            len =  ObTableSerialUtil.getEncodedSize(range);
-            System.arraycopy(ObTableSerialUtil.encode(range), 0, bytes, idx, len);
+            len = ObTableSerialUtil.getEncodedSize(range, wireVersion());
+            System.arraycopy(ObTableSerialUtil.encode(range, wireVersion()), 0, bytes, idx, len);
             idx += len;
         }
 
@@ -147,7 +147,7 @@ public class ObTableSingleOpQuery extends ObTableQuery {
         // 3. encode scan ranges
         Serialization.encodeVi64(buf, keyRanges.size());
         for (ObNewRange range : keyRanges) {
-            ObTableSerialUtil.encode(buf, range);
+            ObTableSerialUtil.encode(buf, range, wireVersion());
         }
 
         // 4. encode filter string
@@ -203,7 +203,7 @@ public class ObTableSingleOpQuery extends ObTableQuery {
         int len = (int) Serialization.decodeVi64(buf);
         for (int i = 0; i < len; i++) {
             ObNewRange range = new ObNewRange();
-            ObTableSerialUtil.decode(buf, range);
+            ObTableSerialUtil.decode(buf, range, wireVersion());
             keyRanges.add(range);
         }
 
@@ -226,7 +226,7 @@ public class ObTableSingleOpQuery extends ObTableQuery {
 
             payloadContentSize += Serialization.getNeedBytes(keyRanges.size());
             for (ObNewRange range : keyRanges) {
-                payloadContentSize += ObTableSerialUtil.getEncodedSize(range);
+                payloadContentSize += ObTableSerialUtil.getEncodedSize(range, wireVersion());
             }
             if (indexName != null && indexName.compareToIgnoreCase("PRIMARY") == 0) {
                 payloadContentSize += primaryIndexByteArray.length;

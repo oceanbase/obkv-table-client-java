@@ -238,7 +238,7 @@ public class ObTable extends AbstractObTable implements Lifecycle {
                                                                                         throws RemotingException,
                                                                                         InterruptedException {
         ObTableOperationResult result = execute(tableName, ObTableOperationType.GET, rowkeys,
-            columns, null, ObTableOptionFlag.DEFAULT, false, true);
+            columns, null, ObTableOptionFlag.DEFAULT.mask(), false, true);
         ObITableEntity entity = result.getEntity();
         return entity.getSimpleProperties();
     }
@@ -257,7 +257,7 @@ public class ObTable extends AbstractObTable implements Lifecycle {
                                                                                              throws RemotingException,
                                                                                              InterruptedException {
         ObTableOperationResult result = execute(tableName, ObTableOperationType.UPDATE, rowkeys,
-            columns, values, ObTableOptionFlag.DEFAULT, false, true);
+            columns, values, ObTableOptionFlag.DEFAULT.mask(), false, true);
         return result.getAffectedRows();
     }
 
@@ -274,7 +274,7 @@ public class ObTable extends AbstractObTable implements Lifecycle {
     public long delete(String tableName, Object[] rowkeys) throws RemotingException,
                                                           InterruptedException {
         ObTableOperationResult result = execute(tableName, ObTableOperationType.DEL, rowkeys, null,
-            null, ObTableOptionFlag.DEFAULT, false, true);
+            null, ObTableOptionFlag.DEFAULT.mask(), false, true);
         return result.getAffectedRows();
     }
 
@@ -292,7 +292,7 @@ public class ObTable extends AbstractObTable implements Lifecycle {
                                                                                              throws RemotingException,
                                                                                              InterruptedException {
         ObTableOperationResult result = execute(tableName, ObTableOperationType.INSERT, rowkeys,
-            columns, values, ObTableOptionFlag.DEFAULT, false, true);
+            columns, values, ObTableOptionFlag.DEFAULT.mask(), false, true);
 
         return result.getAffectedRows();
     }
@@ -311,7 +311,7 @@ public class ObTable extends AbstractObTable implements Lifecycle {
                                                                                               throws RemotingException,
                                                                                               InterruptedException {
         ObTableOperationResult result = execute(tableName, ObTableOperationType.REPLACE, rowkeys,
-            columns, values, ObTableOptionFlag.DEFAULT, false, true);
+            columns, values, ObTableOptionFlag.DEFAULT.mask(), false, true);
         return result.getAffectedRows();
     }
 
@@ -329,7 +329,7 @@ public class ObTable extends AbstractObTable implements Lifecycle {
                                                                                                      throws RemotingException,
                                                                                                      InterruptedException {
         ObTableOperationResult result = execute(tableName, ObTableOperationType.INSERT_OR_UPDATE,
-            rowkeys, columns, values, ObTableOptionFlag.DEFAULT, false, true);
+            rowkeys, columns, values, ObTableOptionFlag.DEFAULT.mask(), false, true);
         return result.getAffectedRows();
     }
 
@@ -351,7 +351,7 @@ public class ObTable extends AbstractObTable implements Lifecycle {
     public Map<String, Object> increment(String tableName, Object[] rowkeys, String[] columns,
                                          Object[] values, boolean withResult) throws Exception {
         ObTableOperationResult result = execute(tableName, ObTableOperationType.INCREMENT, rowkeys,
-            columns, values, ObTableOptionFlag.DEFAULT, withResult, true);
+            columns, values, ObTableOptionFlag.DEFAULT.mask(), withResult, true);
         ObITableEntity entity = result.getEntity();
         return entity.getSimpleProperties();
     }
@@ -367,7 +367,7 @@ public class ObTable extends AbstractObTable implements Lifecycle {
     public Map<String, Object> append(String tableName, Object[] rowkeys, String[] columns,
                                       Object[] values, boolean withResult) throws Exception {
         ObTableOperationResult result = execute(tableName, ObTableOperationType.APPEND, rowkeys,
-            columns, values, ObTableOptionFlag.DEFAULT, withResult, true);
+            columns, values, ObTableOptionFlag.DEFAULT.mask(), withResult, true);
         ObITableEntity entity = result.getEntity();
         return entity.getSimpleProperties();
     }
@@ -404,10 +404,19 @@ public class ObTable extends AbstractObTable implements Lifecycle {
                                           boolean returningAffectedEntity,
                                           boolean returningAffectedRows) throws RemotingException,
                                                                         InterruptedException {
+        return execute(tableName, type, rowkeys, columns, values, optionFlag.getValue(),
+            returningAffectedEntity, returningAffectedRows);
+    }
+
+    private ObTableOperationResult execute(String tableName, ObTableOperationType type,
+                                           Object[] rowkeys, String[] columns, Object[] values,
+                                           int optionFlags, boolean returningAffectedEntity,
+                                           boolean returningAffectedRows) throws RemotingException,
+                                                                         InterruptedException {
         checkStatus();
         ObTableOperationRequest request = ObTableOperationRequest.getInstance(tableName, type,
             rowkeys, columns, values, obTableOperationTimeout);
-        request.setOptionFlag(optionFlag);
+        request.setOptionFlags(optionFlags);
         request.setReturningAffectedEntity(returningAffectedEntity);
         request.setReturningAffectedRows(returningAffectedRows);
         ObPayload result = execute(request);

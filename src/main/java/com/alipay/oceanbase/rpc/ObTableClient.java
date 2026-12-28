@@ -1586,7 +1586,7 @@ public class ObTableClient extends AbstractObTableClient implements Lifecycle {
                     // partId/tabletId
                     request.setPartitionId(tableParam.getPartitionId());
                     if (usePut) {
-                        request.setOptionFlag(ObTableOptionFlag.USE_PUT);
+                        request.setOptionFlags(ObTableOptionFlag.USE_PUT.mask());
                     }
                     ObPayload result = executeWithRetry(obTable, request, tableName);
                     String endpoint = obTable.getIp() + ":" + obTable.getPort();
@@ -2089,7 +2089,6 @@ public class ObTableClient extends AbstractObTableClient implements Lifecycle {
         ObTableQueryAndMutateRequest request = buildObTableQueryAndMutateRequest(queryAndMutate,
             tableName);
 
-        request.setOptionFlag(ObTableOptionFlag.DEFAULT);
         request.setReturningAffectedEntity(withResult);
         request.setReturningAffectedRows(true);
 
@@ -2129,6 +2128,7 @@ public class ObTableClient extends AbstractObTableClient implements Lifecycle {
                 tableQuery.setReadConsistency(ObReadConsistency.WEAK);
             }
             tableQuery.setHbaseOpType(request.getHbaseOpType());
+            tableQuery.setOptionFlags(request.getOptionFlags());
             return new ObClusterTableQuery(tableQuery).executeInternal();
         } else if (request instanceof ObTableQueryAsyncRequest) {
             // TableGroup -> TableName
@@ -2140,6 +2140,7 @@ public class ObTableClient extends AbstractObTableClient implements Lifecycle {
                 tableQuery.setReadConsistency(ObReadConsistency.WEAK);
             }
             tableQuery.setHbaseOpType(request.getHbaseOpType());
+            tableQuery.setOptionFlags(request.getOptionFlags());
             ObClusterTableQuery clusterTableQuery = new ObClusterTableQuery(tableQuery);
             clusterTableQuery.setAllowDistributeScan(((ObTableQueryAsyncRequest) request).isAllowDistributeScan());
             return clusterTableQuery.asyncExecuteInternal();

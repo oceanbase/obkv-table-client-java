@@ -17,6 +17,7 @@
 
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute.syncquery;
 
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.protocol.payload.Pcodes;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.ObTableAbstractOperationRequest;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.query.ObTableQueryRequest;
@@ -37,6 +38,8 @@ import io.netty.buffer.ByteBuf;
  */
 public class ObTableQueryAsyncRequest extends ObTableAbstractOperationRequest {
     private ObTableQueryRequest  obTableQueryRequest;
+    // A cleared bit is an explicit choice too. Unspecified bits belong to the nested query.
+    private int                  explicitOptionMask;
     private long                 querySessionId;
     private ObQueryOperationType queryType           = ObQueryOperationType.QUERY_START;
 
@@ -100,7 +103,9 @@ public class ObTableQueryAsyncRequest extends ObTableAbstractOperationRequest {
     public Object decode(ByteBuf buf) {
         super.decode(buf);
 
+        explicitOptionMask = 0;
         this.obTableQueryRequest = new ObTableQueryRequest();
+        this.obTableQueryRequest.setWireVersion(wireVersion());
         this.obTableQueryRequest.decode(buf);
 
         this.querySessionId = Serialization.decodeVi64(buf);
@@ -122,8 +127,33 @@ public class ObTableQueryAsyncRequest extends ObTableAbstractOperationRequest {
         return obTableQueryRequest;
     }
 
+    @Override
+    public void setWireVersion(ObVersionInfo version) {
+        super.setWireVersion(version);
+        bindNestedRequest(obTableQueryRequest);
+    }
+
     public void setObTableQueryRequest(ObTableQueryRequest obTableQueryRequest) {
+        if (obTableQueryRequest != null && explicitOptionMask != 0) {
+            int inherited = obTableQueryRequest.getOptionFlags() & ~explicitOptionMask;
+            obTableQueryRequest.setOptionFlags(inherited | (super.getOptionFlags() & explicitOptionMask));
+        }
         this.obTableQueryRequest = obTableQueryRequest;
+        bindNestedRequest(obTableQueryRequest);
+    }
+
+    @Override
+    public int getOptionFlags() {
+        return obTableQueryRequest == null ? super.getOptionFlags() : obTableQueryRequest.getOptionFlags();
+    }
+
+    @Override
+    protected void updateOptionFlags(int mask, int flags) {
+        super.updateOptionFlags(mask, flags);
+        explicitOptionMask |= mask;
+        if (obTableQueryRequest != null) {
+            obTableQueryRequest.setOptionFlags(super.getOptionFlags());
+        }
     }
 
     public void setAllowDistributeScan(boolean allowDistributeScan) {

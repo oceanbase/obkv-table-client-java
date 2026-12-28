@@ -45,6 +45,7 @@ public class ObTableClientQueryStreamResult extends AbstractQueryStreamResult {
                                                                                                   throws Exception {
         ObTableQueryRequest request = new ObTableQueryRequest();
         request.setTableName(tableName);
+        request.setOptionFlags(optionFlags);
         request.setTableQuery(tableQuery);
         long partitionId = needTabletId(request) ? partIdWithObTable.getRight().getPartitionId()
             : INVALID_TABLET_ID;

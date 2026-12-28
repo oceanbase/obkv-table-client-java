@@ -1835,7 +1835,7 @@ public class LocationUtil {
 
                 // get first part
                 if (info.getLevel().getIndex() >= ObPartitionLevel.LEVEL_ONE.getIndex()) {
-                    ObPartDesc partDesc = buildPartDesc(ObPartitionLevel.LEVEL_ONE, rs);
+                    ObPartDesc partDesc = buildPartDesc(ObPartitionLevel.LEVEL_ONE, rs, versionInfo.isV4OrLater());
                     if (partDesc == null) {
                         logger.warn("fail to build first part");
                     } else {
@@ -1845,7 +1845,7 @@ public class LocationUtil {
 
                 // get sub part
                 if (info.getLevel().getIndex() == ObPartitionLevel.LEVEL_TWO.getIndex()) {
-                    ObPartDesc partDesc = buildPartDesc(ObPartitionLevel.LEVEL_TWO, rs);
+                    ObPartDesc partDesc = buildPartDesc(ObPartitionLevel.LEVEL_TWO, rs, versionInfo.isV4OrLater());
                     if (partDesc == null) {
                         logger.warn("fail to build sub part");
                     } else {
@@ -1924,7 +1924,7 @@ public class LocationUtil {
         return info;
     }
 
-    private static ObPartDesc buildPartDesc(ObPartitionLevel level, ResultSet rs)
+    private static ObPartDesc buildPartDesc(ObPartitionLevel level, ResultSet rs, boolean isV4OrLater)
                                                                                  throws SQLException {
         ObPartDesc partDesc = null;
         String partLevelPrefix = (level == ObPartitionLevel.LEVEL_TWO ? "sub_" : "");
@@ -1954,7 +1954,7 @@ public class LocationUtil {
             hashDesc.setPartSpace(rs.getInt(partLevelPrefix + "part_space"));
             partDesc = hashDesc;
         } else if (partType.isKeyPart()) {
-            ObKeyPartDesc keyPartDesc = new ObKeyPartDesc();
+            ObKeyPartDesc keyPartDesc = new ObKeyPartDesc(isV4OrLater);
             keyPartDesc.setPartFuncType(partType);
             keyPartDesc.setPartExpr(partExpr);
             keyPartDesc.setPartNum(rs.getInt(partLevelPrefix + "part_num"));

@@ -18,6 +18,7 @@
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute;
 
 import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.exception.ObTablePartitionInfoRefreshException;
 import com.alipay.oceanbase.rpc.location.model.TableEntry;
 import com.alipay.oceanbase.rpc.location.model.partition.*;
@@ -149,6 +150,12 @@ public class ObFetchPartitionMetaResult extends AbstractPayload {
      */
     @Override
     public Object decode(ByteBuf buf) {
+        return decode(buf, ObGlobal.legacyVersion());
+    }
+
+    public Object decode(ByteBuf buf, ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
+        boolean isV4OrLater = version.isV4OrLater();
         super.decode(buf); // get version and payload length
 
         // get route_version + create_time
@@ -177,16 +184,16 @@ public class ObFetchPartitionMetaResult extends AbstractPayload {
                 odpSubSingleParts.add(odpSinglePart);
             }
             // build ObPartitionInfo from OdpPartitionData
-            partitionInfo = buildPartitionInfo(odpPartitionData);
+            partitionInfo = buildPartitionInfo(odpPartitionData, isV4OrLater);
 
             Map<Long, Long> tmpTableLsIdMap = new HashMap<>();
             if (partitionInfo != null) {
                 if (partitionInfo.getFirstPartDesc() != null) {
                     ObPartFuncType firstPartFuncType = partitionInfo.getFirstPartDesc().getPartFuncType();
                     // build first ObPartDesc according to odpFirstSingleParts
-                    buildFirstPartFromODP(odpFirstSingleParts, partitionInfo, firstPartFuncType);
+                    buildFirstPartFromODP(odpFirstSingleParts, partitionInfo, firstPartFuncType, isV4OrLater);
                     // build tablet -> lsId according odpFirstSingleParts
-                    if (ObGlobal.obVsnMajor() >= 4) {
+                    if (isV4OrLater) {
                         tmpTableLsIdMap = buildTabletLsIdMap(odpFirstSingleParts);
                         this.tabletLsIdMap = tmpTableLsIdMap;
                     }
@@ -195,9 +202,9 @@ public class ObFetchPartitionMetaResult extends AbstractPayload {
                 if (partitionInfo.getSubPartDesc() != null) {
                     ObPartFuncType subPartFuncType = partitionInfo.getSubPartDesc().getPartFuncType();
                     // build sub ObPartDesc according to odpSubSingleParts
-                    buildSubPartFromODP(odpSubSingleParts, partitionInfo, subPartFuncType);
+                    buildSubPartFromODP(odpSubSingleParts, partitionInfo, subPartFuncType, isV4OrLater);
                     // build tablet -> lsId according odpSubSingleParts
-                    if (ObGlobal.obVsnMajor() >= 4) {
+                    if (isV4OrLater) {
                         tmpTableLsIdMap = buildTabletLsIdMap(odpSubSingleParts);
                         this.tabletLsIdMap = tmpTableLsIdMap;
                     }
@@ -211,7 +218,7 @@ public class ObFetchPartitionMetaResult extends AbstractPayload {
             tabletLsIdMap.put(0L, -1L);
         }
         ObPartitionEntry partitionEntry = new ObPartitionEntry();
-        if (ObGlobal.obVsnMajor() >= 4) { // get tabletId -> lsId mapping only in 4.x
+        if (isV4OrLater) { // get tabletId -> lsId mapping for 4.x and later
             // data from PROXY_LOCATION_SQL_PARTITION_V4/PROXY_LOCATION_SQL_PARTITION
             partitionEntry.setTabletLsIdMap(tabletLsIdMap);
         }
@@ -259,7 +266,7 @@ public class ObFetchPartitionMetaResult extends AbstractPayload {
          List<ObColumn> partColumns_
      );
      */
-    private ObPartitionInfo buildPartitionInfo(OdpPartitionData odpPartitionData) {
+    private ObPartitionInfo buildPartitionInfo(OdpPartitionData odpPartitionData, boolean isV4OrLater) {
         ObPartitionInfo partitionInfo = new ObPartitionInfo();
         // get level
         partitionInfo.setLevel(ObPartitionLevel.valueOf(odpPartitionData.getLevel()));
@@ -267,12 +274,12 @@ public class ObFetchPartitionMetaResult extends AbstractPayload {
         if (partitionInfo.getLevel().getIndex() >= ObPartitionLevel.LEVEL_ONE.getIndex()) {
             // build first partition
             // get partNum, partSpace, part type, partColumn names, range partition types
-            partitionInfo.setFirstPartDesc(buildPartDesc(odpPartitionData, false));
+            partitionInfo.setFirstPartDesc(buildPartDesc(odpPartitionData, false, isV4OrLater));
         }
         // if there are second level partitions
         if (partitionInfo.getLevel().getIndex() == ObPartitionLevel.LEVEL_TWO.getIndex()) {
             // build sub partition
-            partitionInfo.setSubPartDesc(buildPartDesc(odpPartitionData, true));
+            partitionInfo.setSubPartDesc(buildPartDesc(odpPartitionData, true, isV4OrLater));
         }
         // get all partColumns
         List<OdpSinglePartKey> odpPartColumns = odpPartitionData.getSinglePartKeys();
@@ -359,7 +366,7 @@ public class ObFetchPartitionMetaResult extends AbstractPayload {
          String objTypesStr_ (Range partition)
      );
      */
-    private ObPartDesc buildPartDesc(OdpPartitionData odpPartitionData, boolean isSubPart) {
+    private ObPartDesc buildPartDesc(OdpPartitionData odpPartitionData, boolean isSubPart, boolean isV4OrLater) {
         ObPartDesc partDesc =  null;
         long partNum = (!isSubPart) ? odpPartitionData.getPartNum() : odpPartitionData.getSubPartNum();
         String partExpr = (!isSubPart)? odpPartitionData.getPartExr() : odpPartitionData.getSubPartExr();
@@ -393,7 +400,8 @@ public class ObFetchPartitionMetaResult extends AbstractPayload {
             hashDesc.setPartSpace((int) partSpace);
             partDesc = hashDesc;
         } else if (obPartFuncType.isKeyPart()) {
-            ObKeyPartDesc keyDesc = new ObKeyPartDesc();
+            ObKeyPartDesc keyDesc = new ObKeyPartDesc(isV4OrLater);
+            keyDesc.setPartFuncType(obPartFuncType);
             keyDesc.setPartExpr(partExpr);
             // get part num for current level
             keyDesc.setPartNum((int) partNum);
@@ -420,18 +428,18 @@ public class ObFetchPartitionMetaResult extends AbstractPayload {
      );
      */
     private void buildFirstPartFromODP(List<OdpSinglePart> odpFirstSingleParts, ObPartitionInfo partitionInfo,
-                                               ObPartFuncType obPartFuncType) {
+                                               ObPartFuncType obPartFuncType, boolean isV4OrLater) {
         if (obPartFuncType.isRangePart()) {
             List<List<byte[]>> highBoundVals = new ArrayList<>();
             // get bounds for first partition
-            List<ObComparableKV<ObPartitionKey, Long>> bounds = buildFirstRangePart(odpFirstSingleParts,
-                    partitionInfo, highBoundVals);
+            List<ObComparableKV<ObPartitionKey, Long>> bounds = buildRangePart(odpFirstSingleParts,
+                    partitionInfo, highBoundVals, false, isV4OrLater);
             ((ObRangePartDesc) partitionInfo.getFirstPartDesc())
                     .setBounds(bounds);
             ((ObRangePartDesc) partitionInfo.getFirstPartDesc())
                     .setHighBoundValues(highBoundVals);
         }
-        else if (ObGlobal.obVsnMajor() >= 4
+        else if (isV4OrLater
                 && (obPartFuncType.isKeyPart() || obPartFuncType.isHashPart())) {
             // get sub_part_num
             partitionInfo.setPartTabletIdMap(
@@ -448,33 +456,23 @@ public class ObFetchPartitionMetaResult extends AbstractPayload {
      );
      */
     private void buildSubPartFromODP(List<OdpSinglePart> odpSubSingleParts, ObPartitionInfo partitionInfo,
-                                               ObPartFuncType obPartFuncType)  {
+                                               ObPartFuncType obPartFuncType, boolean isV4OrLater) {
         if (obPartFuncType.isRangePart()) {
             List<List<byte[]>> highBoundVals = new ArrayList<>();
             // get bounds for first partition
-            List<ObComparableKV<ObPartitionKey, Long>> bounds = buildSubRangePart(odpSubSingleParts,
-                    partitionInfo, highBoundVals);
+            List<ObComparableKV<ObPartitionKey, Long>> bounds = buildRangePart(odpSubSingleParts,
+                    partitionInfo, highBoundVals, true, isV4OrLater);
             ((ObRangePartDesc) partitionInfo.getSubPartDesc())
                     .setBounds(bounds);
             ((ObRangePartDesc) partitionInfo.getSubPartDesc())
                     .setHighBoundValues(highBoundVals);
         }
-        else if (ObGlobal.obVsnMajor() >= 4
+        else if (isV4OrLater
                 && (obPartFuncType.isKeyPart() || obPartFuncType.isHashPart())) {
             // get sub_part_num
             partitionInfo.setPartTabletIdMap(
                     buildSubKeyHashPart(odpSubSingleParts, partitionInfo));
         }
-    }
-
-    private List<ObComparableKV<ObPartitionKey, Long>> buildFirstRangePart(List<OdpSinglePart> odpFirstSingleParts, ObPartitionInfo partitionInfo,
-                                                                                    List<List<byte[]>> highBoundVals) {
-        return buildRangePart(odpFirstSingleParts, partitionInfo, highBoundVals, false);
-    }
-
-    private List<ObComparableKV<ObPartitionKey, Long>> buildSubRangePart(List<OdpSinglePart> odpSubSingleParts, ObPartitionInfo partitionInfo,
-                                                                                 List<List<byte[]>> highBoundVals) {
-        return buildRangePart(odpSubSingleParts, partitionInfo, highBoundVals, true);
     }
 
     /**
@@ -485,7 +483,8 @@ public class ObFetchPartitionMetaResult extends AbstractPayload {
      );
      */
     private List<ObComparableKV<ObPartitionKey, Long>> buildRangePart(List<OdpSinglePart> odpSingleParts, ObPartitionInfo partitionInfo,
-                                                                      List<List<byte[]>> highBoundVals, boolean isSubPart) {
+                                                                      List<List<byte[]>> highBoundVals, boolean isSubPart,
+                                                                      boolean isV4OrLater) {
         ObPartDesc partDesc = partitionInfo.getFirstPartDesc();
         if (isSubPart) {
             partDesc = partitionInfo.getSubPartDesc();
@@ -495,7 +494,7 @@ public class ObFetchPartitionMetaResult extends AbstractPayload {
         Map<String, Long> partNameIdMap = new HashMap<String, Long>();
         Map<Long, Long> partTabletIdMap = new HashMap<Long, Long>();
         ObPartDesc subPartDesc = partitionInfo.getSubPartDesc();
-        if (ObGlobal.obVsnMajor() >= 4 && subPartDesc != null) {
+        if (isV4OrLater && subPartDesc != null) {
             // get sub_part_num_ in 4.x
             if (!isSubPart && subPartDesc.getPartNum() == 0) {
                 // client only support template partition table
@@ -528,7 +527,7 @@ public class ObFetchPartitionMetaResult extends AbstractPayload {
                 }
             }
             ObPartitionKey partitionKey = new ObPartitionKey(orderPartColumns, partElements);
-            if (ObGlobal.obVsnMajor() >= 4) {
+            if (isV4OrLater) {
                 // get tablet_id for 4.x
                 long tabletId = odpSingleParts.get((int) i).getTabletId();
                 bounds.add(new ObComparableKV<ObPartitionKey, Long>(partitionKey, i));
@@ -541,7 +540,7 @@ public class ObFetchPartitionMetaResult extends AbstractPayload {
                 highBoundVals.add(singleHighBoundVal);
             }
         }
-        if (ObGlobal.obVsnMajor() >= 4) {
+        if (isV4OrLater) {
             //set part_id -> tablet_id mapping
             partitionInfo.setPartTabletIdMap(partTabletIdMap);
         } else {

@@ -35,6 +35,11 @@ public final class ObVersionInfo {
         return version == null ? UNKNOWN : version;
     }
 
+    /** Standalone codecs use the legacy version only when the caller omitted a target. */
+    public static ObVersionInfo orLegacy(ObVersionInfo version) {
+        return version == null ? ObGlobal.legacyVersion() : version;
+    }
+
     @Override
     public boolean equals(Object other) {
         if (!(other instanceof ObVersionInfo)) {
@@ -69,6 +74,10 @@ public final class ObVersionInfo {
     public boolean allowDistributeCapability(boolean odp) {
         return serverVersion >= OB_VERSION_4_4_1_0
                && (!odp || proxyVersion >= OB_PROXY_VERSION_4_3_6_0);
+    }
+
+    public boolean isV4OrLater() {
+        return getObVsnMajor(serverVersion) >= 4;
     }
 
     public boolean isLsOpSupport() {

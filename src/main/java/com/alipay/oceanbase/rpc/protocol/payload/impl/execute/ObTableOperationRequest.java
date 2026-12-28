@@ -17,7 +17,6 @@
 
 package com.alipay.oceanbase.rpc.protocol.payload.impl.execute;
 
-import com.alipay.oceanbase.rpc.ObGlobal;
 import com.alipay.oceanbase.rpc.protocol.payload.Pcodes;
 import com.alipay.oceanbase.rpc.util.Serialization;
 import io.netty.buffer.ByteBuf;
@@ -71,7 +70,7 @@ public class ObTableOperationRequest extends ObTableAbstractOperationRequest {
         idx += len;
         System.arraycopy(Serialization.encodeI8(consistencyLevel.getByteValue()), 0, bytes, idx, 1);
         idx++;
-        System.arraycopy(Serialization.encodeI8(option_flag.getByteValue()), 0, bytes, idx, 1);
+        bytes[idx] = (byte) getOptionFlags();
         idx++;
         System.arraycopy(Serialization.encodeI8(returningAffectedEntity ? (byte) 1 : (byte) 0), 0,
             bytes, idx, 1);
@@ -92,10 +91,7 @@ public class ObTableOperationRequest extends ObTableAbstractOperationRequest {
         this.credential = Serialization.decodeBytesString(buf);
         this.tableName = Serialization.decodeVString(buf);
         this.tableId = Serialization.decodeVi64(buf);
-        if (ObGlobal.obVsnMajor() >= 4)
-            this.partitionId = Serialization.decodeI64(buf);
-        else
-            this.partitionId = Serialization.decodeVi64(buf);
+        this.partitionId = decodePartitionId(buf);
         this.entityType = ObTableEntityType.valueOf(buf.readByte());
         this.tableOperation = new ObTableOperation();
         if (ObTableEntityType.DYNAMIC.equals(this.entityType)) {
@@ -106,7 +102,7 @@ public class ObTableOperationRequest extends ObTableAbstractOperationRequest {
         this.tableOperation.decode(buf);
 
         this.consistencyLevel = ObReadConsistency.valueOf(buf.readByte());
-        this.option_flag = ObTableOptionFlag.valueOf(buf.readByte());
+        setOptionFlags(buf.readUnsignedByte());
         this.returningAffectedEntity = Serialization.decodeI8(buf) != 0;
         this.returningAffectedRows = Serialization.decodeI8(buf) != 0;
 

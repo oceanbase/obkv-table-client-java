@@ -18,6 +18,7 @@
 package com.alipay.oceanbase.rpc.protocol.payload.impl;
 
 import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.query.ObBorderFlag;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.query.ObNewRange;
 import com.alipay.oceanbase.rpc.util.ObByteBuf;
@@ -57,6 +58,11 @@ public class ObTableSerialUtil {
     }
 
     static public int getEncodedSize(ObNewRange range) {
+        return getEncodedSize(range, ObGlobal.legacyVersion());
+    }
+
+    static public int getEncodedSize(ObNewRange range, ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
         int encodedSize = 0;
         encodedSize += Serialization.getNeedBytes(range.getTableId());
         encodedSize += 1; // borderFlag
@@ -76,7 +82,7 @@ public class ObTableSerialUtil {
             encodedSize += ObTableSerialUtil.getEncodedSize(obObj);
         }
 
-        if (ObGlobal.obVsnMajor() >= 4) {
+        if (version.isV4OrLater()) {
             encodedSize += Serialization.getNeedBytes(range.getFlag());
         }
 
@@ -84,7 +90,12 @@ public class ObTableSerialUtil {
     }
 
     static public byte[] encode(ObNewRange range) {
-        byte[] bytes = new byte[getEncodedSize(range)];
+        return encode(range, ObGlobal.legacyVersion());
+    }
+
+    static public byte[] encode(ObNewRange range, ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
+        byte[] bytes = new byte[getEncodedSize(range, version)];
         int idx = 0;
 
         long tableId = range.getTableId();
@@ -119,7 +130,7 @@ public class ObTableSerialUtil {
             idx += objBytes.length;
         }
 
-        if (ObGlobal.obVsnMajor() >= 4) {
+        if (version.isV4OrLater()) {
             long flag = range.getFlag();
             len = Serialization.getNeedBytes(flag);
             System.arraycopy(Serialization.encodeVi64(flag), 0, bytes, idx, len);
@@ -130,6 +141,11 @@ public class ObTableSerialUtil {
     }
 
     static public void encode(ObByteBuf buf, ObNewRange range) {
+        encode(buf, range, ObGlobal.legacyVersion());
+    }
+
+    static public void encode(ObByteBuf buf, ObNewRange range, ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
         long tableId = range.getTableId();
         Serialization.encodeVi64(buf, tableId);
 
@@ -151,7 +167,7 @@ public class ObTableSerialUtil {
             ObTableSerialUtil.encode(buf, obObj);
         }
 
-        if (ObGlobal.obVsnMajor() >= 4) {
+        if (version.isV4OrLater()) {
             long flag = range.getFlag();
             Serialization.encodeVi64(buf, flag);
         }
@@ -159,6 +175,11 @@ public class ObTableSerialUtil {
     }
 
     static public void decode(ByteBuf buf, ObNewRange range) {
+        decode(buf, range, ObGlobal.legacyVersion());
+    }
+
+    static public void decode(ByteBuf buf, ObNewRange range, ObVersionInfo version) {
+        version = ObVersionInfo.orLegacy(version);
         range.setTableId(Serialization.decodeVi64(buf));
         range.setBorderFlag(ObBorderFlag.valueOf(Serialization.decodeI8(buf.readByte())));
 
@@ -180,8 +201,6 @@ public class ObTableSerialUtil {
         }
         range.setEndKey(endKey);
 
-        if (ObGlobal.obVsnMajor() >= 4) {
-            range.setFlag(Serialization.decodeVi64(buf));
-        }
+        range.setFlag(version.isV4OrLater() ? Serialization.decodeVi64(buf) : 0);
     }
 }

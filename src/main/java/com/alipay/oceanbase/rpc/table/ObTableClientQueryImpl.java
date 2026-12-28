@@ -54,6 +54,7 @@ public class ObTableClientQueryImpl extends AbstractTableQueryImpl {
 
     private boolean                               allowDistributeScan = true;
     private OHOperationType                       hbaseOpType = OHOperationType.INVALID;
+    private int                                   optionFlags;
 
     /*
      * Add aggregation.
@@ -165,6 +166,7 @@ public class ObTableClientQueryImpl extends AbstractTableQueryImpl {
         result.setOperationTimeout(operationTimeout);
         result.setReadConsistency(actualReadConsistency);
         result.setHbaseOpType(hbaseOpType);
+        result.setOptionFlags(optionFlags);
     }
 
     private abstract static class InitQueryResultCallback<T> {
@@ -455,6 +457,10 @@ public class ObTableClientQueryImpl extends AbstractTableQueryImpl {
 
     public void setAllowDistributeScan(boolean allowDistributeScan) {
         this.allowDistributeScan = allowDistributeScan;
+    }
+
+    public void setOptionFlags(int optionFlags) {
+        this.optionFlags = optionFlags;
     }
 
     public void setHbaseOpType(OHOperationType hbaseOpType) {

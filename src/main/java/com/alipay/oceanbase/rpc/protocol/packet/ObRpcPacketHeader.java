@@ -131,6 +131,10 @@ public class ObRpcPacketHeader {
         this.versionProbe = versionProbe;
     }
 
+    public void setLegacyHeaderLength() {
+        hlen = (short) ENCODE_SIZE;
+    }
+
     public byte[] encode() {
         if (hlen == 0) {
             hlen = (short) (versionProbe ? ENCODE_SIZE : ENCODE_SIZE_V4);
