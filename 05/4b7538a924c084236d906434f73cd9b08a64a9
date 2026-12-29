@@ -1,0 +1,19 @@
+pom.xml
+  s_72d4e88c31fb18::t_985231e0ab489f 7,30,389
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "054b7538a924c084236d906434f73cd9b08a64a9",
+  "prompts": {},
+  "sessions": {
+    "s_72d4e88c31fb18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfa4-9212-7770-b6f7-e0b153c6ea78",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "junye <xf375358@oceanbase.com>"
+    }
+  }
+}
